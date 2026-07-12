@@ -5,8 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "offset_value.h"
-
 #include "backend/llvm/type.h"
 #include "backend/llvm/types/enum.h"
 #include "backend/llvm/types/type_param.h"
@@ -31,7 +29,8 @@ struct GenericFunction {
 
     enum struct FnKind : std::uint8_t { Normal, AsSlice, AsMutSlice, Sizeof };
 
-    OffsetValue<std::string> name;
+    std::size_t offset;
+    std::string name;
 
     Type* return_type;
 
@@ -47,6 +46,8 @@ struct GenericFunction {
 
     FnKind kind{FnKind::Normal};
     bool has_params;
+
+    std::string prefix;
 
     Scope* scope{nullptr};
     std::string source_file;
@@ -82,6 +83,25 @@ struct GenericUnion {
 
     std::map<std::string_view, GenericFunction> associated_fns;
 };
+
+[[nodiscard]] inline std::string
+type_args_to_string(const std::vector<Type*>& args) {
+    if (args.empty()) {
+        return "";
+    }
+
+    std::string result = "(<";
+
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (i > 0) {
+            result += ",";
+        }
+
+        result += args[i]->to_string();
+    }
+
+    return result + ">)";
+}
 
 } // namespace cent::backend
 

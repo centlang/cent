@@ -237,6 +237,11 @@ private:
         const std::vector<Type*>& types,
         const std::vector<OffsetValue<Value>>& arguments);
 
+    void push_defer_scope();
+    void pop_defer_scope();
+
+    void consume_deferred(std::size_t depth = 0);
+
     [[nodiscard]] Value load_rvalue(const Value& value);
     [[nodiscard]] Value load_lvalue(const Value& value);
 
@@ -333,12 +338,6 @@ private:
 
         m_units.push_back(directory);
         return static_cast<TranslationUnit>(m_units.size()) - 1;
-    }
-
-    template <typename ElementType>
-    [[nodiscard]] bool is_accessible(
-        const Scope::Element<ElementType>& element, TranslationUnit unit) {
-        return element.is_public || element.unit == unit;
     }
 
     void generate_fn_body(
@@ -522,6 +521,19 @@ private:
     [[nodiscard]] static GenericMethod
     get_generic_method(Type* type, std::string_view name);
 
+    template <typename... Args>
+    [[nodiscard]] static std::string
+    prefix_join(std::string first, const Args&... args) {
+        ((first += "::" + args), ...);
+        return first;
+    }
+
+    template <typename ElementType>
+    [[nodiscard]] static bool is_accessible(
+        const Scope::Element<ElementType>& element, TranslationUnit unit) {
+        return element.is_public || element.unit == unit;
+    }
+
     static constexpr auto optional_member_value = 0;
     static constexpr auto optional_member_bool = 1;
 
@@ -554,12 +566,7 @@ private:
 
     std::vector<std::vector<const ast::Statement*>> m_defer_scopes;
 
-    void push_defer_scope();
-    void pop_defer_scope();
-
-    void consume_deferred(std::size_t depth = 0);
-
-    std::string m_current_scope_prefix{"<main>::"};
+    std::string m_current_scope_prefix{"<main>"};
 
     std::map<llvm::StructType*, std::map<std::string_view, std::size_t>>
         m_members;

@@ -16,17 +16,7 @@ struct GenericStructInst
     : Ty{nullptr}, type{type}, args{std::move(args)} {}
 
     [[nodiscard]] std::string to_string() const override {
-        std::string result = type->name + "(<";
-
-        for (std::size_t i = 0; i < args.size(); ++i) {
-            if (i > 0) {
-                result += ",";
-            }
-
-            result += args[i]->to_string();
-        }
-
-        return result + ">)";
+        return type->name + type_args_to_string(args);
     }
 
     GenericStruct* type;
@@ -39,17 +29,7 @@ struct GenericUnionInst
     : Ty{nullptr}, type{type}, args{std::move(args)} {}
 
     [[nodiscard]] std::string to_string() const override {
-        std::string result = type->name + "(<";
-
-        for (std::size_t i = 0; i < args.size(); ++i) {
-            if (i > 0) {
-                result += ",";
-            }
-
-            result += args[i]->to_string();
-        }
-
-        return result + ">)";
+        return type->name + type_args_to_string(args);
     }
 
     GenericUnion* type;

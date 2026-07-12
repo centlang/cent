@@ -52,7 +52,9 @@ void Codegen::generate_fn_body(
     }
 
     auto scope_prefix = m_current_scope_prefix;
-    m_current_scope_prefix += decl.name.value + "::__";
+
+    m_current_scope_prefix =
+        prefix_join(m_current_scope_prefix, decl.name.value);
 
     auto* current_function = m_current_function;
     m_current_function = function_type;
@@ -140,7 +142,7 @@ Value Codegen::generate(const ast::Struct& decl) {
 
         m_current_scope->types = current_scope_types;
 
-        result.name = decl.name.value;
+        result.name = prefix_join(m_current_scope_prefix, decl.name.value);
         result.fields = std::move(fields);
 
         m_current_scope->generic_structs[decl.name.value] = {
@@ -151,13 +153,12 @@ Value Codegen::generate(const ast::Struct& decl) {
         return Value::poisoned();
     }
 
-    auto* llvm_struct_type = llvm::StructType::create(
-        m_context, m_current_scope_prefix + decl.name.value);
+    auto name = prefix_join(m_current_scope_prefix, decl.name.value);
+    auto* llvm_struct_type = llvm::StructType::create(m_context, name);
 
     m_named_types.push_back(
         std::make_unique<types::Struct>(
-            llvm_struct_type, m_current_scope_prefix + decl.name.value,
-            std::vector<Type*>{}, false));
+            llvm_struct_type, name, std::vector<Type*>{}, false));
 
     auto* struct_type = static_cast<types::Struct*>(m_named_types.back().get());
 
@@ -278,7 +279,7 @@ Value Codegen::generate(const ast::Union& decl) {
 
         m_current_scope->types = current_scope_types;
 
-        result.name = decl.name.value;
+        result.name = prefix_join(m_current_scope_prefix, decl.name.value);
         result.fields = std::move(fields);
         result.implicit = implicit.has_value();
 
@@ -290,7 +291,8 @@ Value Codegen::generate(const ast::Union& decl) {
             m_named_types.push_back(
                 std::make_unique<types::Enum>(
                     underlying->llvm_type,
-                    m_current_scope_prefix + decl.name.value + "(tag)",
+                    prefix_join(
+                        m_current_scope_prefix, decl.name.value + "(tag)"),
                     underlying));
 
             auto* tag_type =
@@ -319,7 +321,7 @@ Value Codegen::generate(const ast::Union& decl) {
     }
 
     auto* struct_type = llvm::StructType::create(
-        m_context, m_current_scope_prefix + decl.name.value);
+        m_context, prefix_join(m_current_scope_prefix, decl.name.value));
 
     std::vector<Type*> fields;
     fields.reserve(decl.fields.size());
@@ -356,7 +358,8 @@ Value Codegen::generate(const ast::Union& decl) {
 
         m_named_types.push_back(
             std::make_unique<types::Union>(
-                struct_type, m_current_scope_prefix + decl.name.value,
+                struct_type,
+                prefix_join(m_current_scope_prefix, decl.name.value),
                 std::move(fields), nullptr, implicit.has_value()));
 
         m_current_scope->types[decl.name.value] = {
@@ -372,7 +375,8 @@ Value Codegen::generate(const ast::Union& decl) {
     m_named_types.push_back(
         std::make_unique<types::Enum>(
             underlying->llvm_type,
-            m_current_scope_prefix + decl.name.value + "(tag)", underlying));
+            prefix_join(m_current_scope_prefix, decl.name.value + "(tag)"),
+            underlying));
 
     auto* tag_type = static_cast<types::Enum*>(m_named_types.back().get());
 
@@ -390,7 +394,7 @@ Value Codegen::generate(const ast::Union& decl) {
 
     m_named_types.push_back(
         std::make_unique<types::Union>(
-            struct_type, m_current_scope_prefix + decl.name.value,
+            struct_type, prefix_join(m_current_scope_prefix, decl.name.value),
             std::move(fields), tag_type, implicit.has_value()));
 
     m_current_scope->types[decl.name.value] = {
@@ -432,8 +436,8 @@ Value Codegen::generate(const ast::EnumDecl& decl) {
 
     m_named_types.push_back(
         std::make_unique<types::Enum>(
-            underlying->llvm_type, m_current_scope_prefix + decl.name.value,
-            underlying));
+            underlying->llvm_type,
+            prefix_join(m_current_scope_prefix, decl.name.value), underlying));
 
     m_current_scope->types[decl.name.value] = {
         .element = m_named_types.back().get(),
@@ -500,7 +504,8 @@ Value Codegen::generate(const ast::TypeAlias& decl) {
 
     m_named_types.push_back(
         std::make_unique<types::Alias>(
-            type->llvm_type, m_current_scope_prefix + decl.name.value, type,
+            type->llvm_type,
+            prefix_join(m_current_scope_prefix, decl.name.value), type,
             distinct.has_value()));
 
     m_current_scope->types[decl.name.value] = {
@@ -646,8 +651,9 @@ Value Codegen::generate(const ast::VarDecl& decl) {
                 is_extern ? llvm::GlobalValue::ExternalLinkage
                           : llvm::GlobalValue::PrivateLinkage,
                 constant,
-                is_extern ? decl.name.value
-                          : m_current_scope_prefix + decl.name.value};
+                is_extern
+                    ? decl.name.value
+                    : prefix_join(m_current_scope_prefix, decl.name.value)};
 
             global->setAlignment(
                 m_module->getDataLayout().getPreferredAlign(global));
@@ -775,7 +781,8 @@ void Codegen::generate_for_fn_proto(
 
     if (!for_block.type_params.empty() || !func.type_params.empty()) {
         associated_fns[func.name.value] = GenericFunction{
-            .name = func.name,
+            .offset = func.name.offset,
+            .name = func.name.value,
             .return_type = return_type,
             .params = std::move(params),
             .default_args = std::move(default_args),
@@ -784,6 +791,7 @@ void Codegen::generate_for_fn_proto(
             .parent_type_params = parent_params,
             .self_type = self_type,
             .has_params = func.proto.has_params,
+            .prefix = prefix_join(m_current_scope_prefix, for_block.type.value),
             .scope = m_current_scope,
             .source_file = m_filename};
 
@@ -796,8 +804,8 @@ void Codegen::generate_for_fn_proto(
         return;
     }
 
-    auto llvm_name =
-        m_current_scope_prefix + for_block.type.value + "::" + func.name.value;
+    auto llvm_name = prefix_join(
+        m_current_scope_prefix, for_block.type.value, func.name.value);
 
     auto* function = llvm::Function::Create(
         static_cast<llvm::FunctionType*>(fn_type->llvm_type),
@@ -1032,10 +1040,12 @@ void Codegen::generate_fn_proto(const ast::FnDecl& decl) {
 
         m_current_scope->types = current_scope_types;
 
-        result.name = decl.name;
+        result.offset = decl.name.offset;
+        result.name = decl.name.value;
         result.return_type = return_type;
         result.block = decl.block.get();
         result.has_params = decl.proto.has_params;
+        result.prefix = m_current_scope_prefix;
         result.scope = m_current_scope;
         result.source_file = m_filename;
 
@@ -1062,7 +1072,7 @@ void Codegen::generate_fn_proto(const ast::FnDecl& decl) {
     } else if (is_extern) {
         llvm_name = decl.name.value;
     } else {
-        llvm_name = m_current_scope_prefix + decl.name.value;
+        llvm_name = prefix_join(m_current_scope_prefix, decl.name.value);
     }
 
     llvm::Function* function = nullptr;

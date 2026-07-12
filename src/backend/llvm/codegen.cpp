@@ -234,7 +234,8 @@ void Codegen::create_core_mem() {
     m_core_module.scopes["mem"].generic_fns = {
         {"as_mut_slice",
          {.element =
-              {.name = {.value = "as_mut_slice", .offset = 0},
+              {.offset = 0,
+               .name = "as_mut_slice",
                .return_type = get_slice_type(t_param, true),
                .params =
                    {
@@ -248,11 +249,13 @@ void Codegen::create_core_mem() {
                .parent_type_params = {},
                .kind = GenericFunction::FnKind::AsMutSlice,
                .has_params = false,
+               .prefix = "",
                .source_file = ""},
           .is_public = true}},
         {"as_slice",
          {.element =
-              {.name = {.value = "as_slice", .offset = 0},
+              {.offset = 0,
+               .name = "as_mut_slice",
                .return_type = get_slice_type(t_param, false),
                .params =
                    {
@@ -266,11 +269,13 @@ void Codegen::create_core_mem() {
                .parent_type_params = {},
                .kind = GenericFunction::FnKind::AsSlice,
                .has_params = false,
+               .prefix = "",
                .source_file = ""},
           .is_public = true}},
         {"sizeof",
          {.element =
-              {.name = {.value = "sizeof", .offset = 0},
+              {.offset = 0,
+               .name = "as_mut_slice",
                .return_type = usize,
                .params = {},
                .default_args = {},
@@ -278,6 +283,7 @@ void Codegen::create_core_mem() {
                .parent_type_params = {},
                .kind = GenericFunction::FnKind::Sizeof,
                .has_params = false,
+               .prefix = "",
                .source_file = ""},
           .is_public = true}}};
 }
@@ -445,7 +451,7 @@ void Codegen::generate(const ast::Module& module) {
 
         m_filename = submodule.path.string();
         m_current_unit = get_unit(m_filename);
-        m_current_scope_prefix = *submodule.name + "::";
+        m_current_scope_prefix = *submodule.name;
 
         if (imported.named_imports.empty()) {
             m_current_scope = &scope->scopes[*submodule.name];
@@ -846,18 +852,7 @@ types::Struct* Codegen::inst_generic_struct(
         return result.get();
     }
 
-    std::string name = m_current_scope_prefix + type->name + "(<";
-
-    for (std::size_t i = 0; i < types.size(); ++i) {
-        if (i > 0) {
-            name += ",";
-        }
-
-        name += types[i]->to_string();
-    }
-
-    name += ">)";
-
+    auto name = type->name + type_args_to_string(types);
     auto* llvm_struct_type = llvm::StructType::create(m_context, name);
 
     result = std::make_unique<types::Struct>(
@@ -935,17 +930,7 @@ types::Union* Codegen::inst_generic_union(
         return result.get();
     }
 
-    std::string name = m_current_scope_prefix + type->name + "(<";
-
-    for (std::size_t i = 0; i < types.size(); ++i) {
-        if (i > 0) {
-            name += ",";
-        }
-
-        name += types[i]->to_string();
-    }
-
-    name += ">)";
+    auto name = type->name + type_args_to_string(types);
 
     auto* llvm_struct_type = llvm::StructType::create(m_context, name);
 
@@ -1062,17 +1047,9 @@ Value Codegen::inst_generic_fn(
         default_args.push_back(static_cast<llvm::Constant*>(val.value));
     }
 
-    std::string name = m_current_scope_prefix + function->name.value + "(<";
-
-    for (std::size_t i = 0; i < type_args.size(); ++i) {
-        if (i > 0) {
-            name += ",";
-        }
-
-        name += type_args[i]->to_string();
-    }
-
-    name += ">)";
+    auto name = prefix_join(
+        function->prefix + type_args_to_string(parent_types),
+        function->name + type_args_to_string(types));
 
     auto* fn_type = get_fn_type(
         inst_type_param(type_params, type_args, function->return_type),
@@ -1148,15 +1125,13 @@ Value Codegen::inst_generic_fn(
     }
 
     auto filename = m_filename;
-    auto scope_prefix = m_current_scope_prefix;
 
     if (!function->source_file.empty()) {
         m_filename = function->source_file;
     }
 
-    m_current_scope_prefix = name + "::";
-
     auto defer_scopes = std::move(m_defer_scopes);
+    auto scope_prefix = m_current_scope_prefix;
 
     function->block->codegen(*this);
 
@@ -1182,11 +1157,8 @@ Value Codegen::inst_generic_fn(
 
     if (!m_current_fn_had_error &&
         !is<types::Void, types::Never>(fn_type->return_type)) {
-        error(
-            function->name.offset, "non-void function does not return a value");
-
+        error(function->offset, "non-void function does not return a value");
         m_builder.SetInsertPoint(insert_point);
-
         return Value::poisoned();
     }
 
