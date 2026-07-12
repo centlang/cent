@@ -240,13 +240,50 @@ should_sret(llvm::Type* type, const llvm::DataLayout& layout) {
 
 } // namespace sysv
 
-enum struct Abi : std::uint8_t { SysV, Unknown };
+namespace win64 {
+
+// https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention
+
+namespace detail {
+
+[[nodiscard]] inline bool pass_by_ref(std::size_t size) {
+    return size != 1 && size != 2 && size != 4 && size != 8;
+}
+
+} // namespace detail
+
+[[nodiscard]] inline bool
+pass_by_ref(llvm::Type* type, const llvm::DataLayout& layout) {
+    if (type->isVoidTy()) {
+        return false;
+    }
+
+    return detail::pass_by_ref(layout.getTypeAllocSize(type));
+}
+
+[[nodiscard]] inline llvm::Type*
+lower(Type* type, const llvm::DataLayout& layout, llvm::LLVMContext& context) {
+    auto size = layout.getTypeAllocSize(type->llvm_type);
+
+    if (detail::pass_by_ref(size)) {
+        return llvm::PointerType::getUnqual(context);
+    }
+
+    return llvm::IntegerType::get(context, size * 8);
+}
+
+} // namespace win64
+
+enum struct Abi : std::uint8_t { SysV, Win64, Unknown };
 
 [[nodiscard]] inline Abi get_abi(const llvm::Triple& triple) {
     switch (triple.getArch()) {
     case llvm::Triple::x86_64:
-        if (!triple.isOSWindows() && !triple.isUEFI() &&
-            !triple.isOSUnknown()) {
+        if (triple.isOSWindows() || triple.isUEFI()) {
+            return Abi::Win64;
+        }
+
+        if (!triple.isOSUnknown()) {
             return Abi::SysV;
         }
 

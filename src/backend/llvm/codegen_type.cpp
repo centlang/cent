@@ -272,9 +272,17 @@ types::Function* Codegen::get_fn_type(
     std::vector<llvm::Type*> llvm_param_types;
 
     const auto& layout = m_module->getDataLayout();
+    Abi abi = get_abi(m_triple);
 
-    if (get_abi(m_triple) == Abi::SysV) {
+    switch (abi) {
+    case Abi::SysV:
         sret = sysv::should_sret(return_type->llvm_type, layout);
+        break;
+    case Abi::Win64:
+        sret = win64::pass_by_ref(return_type->llvm_type, layout);
+        break;
+    case Abi::Unknown:
+        break;
     }
 
     llvm_param_types.reserve(
@@ -285,24 +293,41 @@ types::Function* Codegen::get_fn_type(
     }
 
     for (const auto& parameter : param_types) {
-        if (get_abi(m_triple) != Abi::SysV) {
+        switch (abi) {
+        case Abi::SysV:
+            llvm_param_types.push_back(
+                sysv::lower(
+                    parameter, sysv::classify(parameter->llvm_type, layout),
+                    layout, m_context));
+
+            break;
+        case Abi::Win64:
+            llvm_param_types.push_back(
+                win64::lower(parameter, layout, m_context));
+
+            break;
+        case Abi::Unknown:
             llvm_param_types.push_back(parameter->llvm_type);
-            continue;
+            break;
         }
-
-        auto classification = sysv::classify(parameter->llvm_type, layout);
-
-        llvm_param_types.push_back(
-            sysv::lower(parameter, classification, layout, m_context));
     }
 
     auto* llvm_return = m_void_type->llvm_type;
 
     if (!sret && !is<types::Void, types::Never>(return_type)) {
-        auto classification = sysv::classify(return_type->llvm_type, layout);
+        switch (abi) {
+        case Abi::SysV:
+            llvm_return = sysv::lower(
+                return_type, sysv::classify(return_type->llvm_type, layout),
+                layout, m_context);
 
-        llvm_return =
-            sysv::lower(return_type, classification, layout, m_context);
+            break;
+        case Abi::Win64:
+            llvm_return = win64::lower(return_type, layout, m_context);
+            break;
+        case Abi::Unknown:
+            break;
+        }
     }
 
     auto* llvm_type =

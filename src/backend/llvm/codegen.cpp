@@ -2419,14 +2419,7 @@ llvm::Value* Codegen::get_variadic_arg(std::size_t offset, const Value& value) {
 }
 
 llvm::Value* Codegen::get_abi_arg(const Value& value) {
-    if (get_abi(m_triple) != Abi::SysV) {
-        return load_rvalue(value).value;
-    }
-
-    auto layout = m_module->getDataLayout();
-    auto classification = sysv::classify(value.type->llvm_type, layout);
-
-    if (classification.first == sysv::RegClass::Memory) {
+    auto by_ref = [&] {
         auto val = load_lvalue(value);
 
         if (val.ptr_depth == 1) {
@@ -2437,9 +2430,32 @@ llvm::Value* Codegen::get_abi_arg(const Value& value) {
         create_store(val, variable);
 
         return variable;
-    }
+    };
 
-    auto* lowered = sysv::lower(value.type, classification, layout, m_context);
+    auto layout = m_module->getDataLayout();
+    llvm::Type* lowered = nullptr;
+
+    switch (get_abi(m_triple)) {
+    case Abi::Unknown:
+        return load_rvalue(value).value;
+    case Abi::SysV: {
+        auto classification = sysv::classify(value.type->llvm_type, layout);
+
+        if (classification.first == sysv::RegClass::Memory) {
+            return by_ref();
+        }
+
+        lowered = sysv::lower(value.type, classification, layout, m_context);
+        break;
+    }
+    case Abi::Win64:
+        if (win64::pass_by_ref(value.type->llvm_type, layout)) {
+            return by_ref();
+        }
+
+        lowered = win64::lower(value.type, layout, m_context);
+        break;
+    }
 
     if (value.type->llvm_type == lowered) {
         return load_rvalue(value).value;
@@ -2452,21 +2468,36 @@ llvm::Value* Codegen::get_abi_arg(const Value& value) {
 }
 
 llvm::Value* Codegen::get_abi_const_arg(Type* type, llvm::Constant* constant) {
-    if (get_abi(m_triple) != Abi::SysV) {
-        return constant;
-    }
-
-    auto layout = m_module->getDataLayout();
-    auto classification = sysv::classify(type->llvm_type, layout);
-
-    if (classification.first == sysv::RegClass::Memory) {
+    auto by_ref = [&] {
         auto* variable = create_alloca(type->llvm_type);
         m_builder.CreateStore(constant, variable);
-
         return variable;
-    }
+    };
 
-    auto* lowered = sysv::lower(type, classification, layout, m_context);
+    auto layout = m_module->getDataLayout();
+    llvm::Type* lowered = nullptr;
+
+    switch (get_abi(m_triple)) {
+    case Abi::Unknown:
+        return constant;
+    case Abi::SysV: {
+        auto classification = sysv::classify(type->llvm_type, layout);
+
+        if (classification.first == sysv::RegClass::Memory) {
+            return by_ref();
+        }
+
+        lowered = sysv::lower(type, classification, layout, m_context);
+        break;
+    }
+    case Abi::Win64:
+        if (win64::pass_by_ref(type->llvm_type, layout)) {
+            return by_ref();
+        }
+
+        lowered = win64::lower(type, layout, m_context);
+        break;
+    }
 
     if (constant->getType() == lowered) {
         return constant;
@@ -2545,14 +2576,21 @@ llvm::Value* Codegen::alloca_arg(std::size_t index, Type* type) {
     auto* value = function->getArg(static_cast<std::uint32_t>(index));
     auto* variable = create_alloca(type);
 
-    if (get_abi(m_triple) != Abi::SysV) {
-        m_builder.CreateStore(value, variable);
-        return variable;
+    bool by_ref = false;
+
+    switch (get_abi(m_triple)) {
+    case Abi::Win64:
+        by_ref = win64::pass_by_ref(type->llvm_type, layout);
+        break;
+    case Abi::SysV:
+        by_ref = sysv::classify(type->llvm_type, layout).first ==
+                 sysv::RegClass::Memory;
+        break;
+    default:
+        break;
     }
 
-    auto classification = sysv::classify(type->llvm_type, layout);
-
-    if (classification.first == sysv::RegClass::Memory) {
+    if (by_ref) {
         m_builder.CreateMemCpy(
             variable, std::nullopt, value,
             layout.getPrefTypeAlign(type->llvm_type),
