@@ -1296,17 +1296,13 @@ Value Codegen::primitive_cast(Type* type, const Value& value, bool implicit) {
     } else if (value_is_sint) {
         if (type_is_float) {
             cast_op = SIToFP;
-        } else if (type_is_sint) {
-            if (to_size > from_size) {
-                cast_op = SExt;
-            } else if (!implicit) {
-                cast_op = Trunc;
-            }
-        } else if (!implicit && type_is_uint) {
+        } else if (type_is_sint || (!implicit && type_is_uint)) {
             if (to_size > from_size) {
                 cast_op = SExt;
             } else if (to_size < from_size) {
-                cast_op = Trunc;
+                if (!implicit) {
+                    cast_op = Trunc;
+                }
             } else {
                 return {.type = type, .value = load_rvalue(value).value};
             }
@@ -1316,21 +1312,15 @@ Value Codegen::primitive_cast(Type* type, const Value& value, bool implicit) {
     } else if (value_is_uint) {
         if (type_is_float) {
             cast_op = UIToFP;
-        } else if (type_is_uint) {
+        } else if (type_is_uint || type_is_sint) {
             if (to_size > from_size) {
                 cast_op = ZExt;
-            } else if (!implicit) {
-                cast_op = Trunc;
-            }
-        } else if (type_is_sint) {
-            if (to_size > from_size) {
-                cast_op = ZExt;
-            } else if (!implicit) {
-                if (to_size < from_size) {
+            } else if (to_size < from_size) {
+                if (!implicit) {
                     cast_op = Trunc;
-                } else {
-                    return {.type = type, .value = load_rvalue(value).value};
                 }
+            } else {
+                return {.type = type, .value = load_rvalue(value).value};
             }
         } else if (!implicit && type_is_ptr) {
             cast_op = IntToPtr;
@@ -1510,7 +1500,7 @@ std::int8_t Codegen::cast_score(Type* base_type, const Value& value) {
     auto from_size = layout.getTypeAllocSize(base_value_type->llvm_type);
     auto to_size = layout.getTypeAllocSize(base_type->llvm_type);
 
-    if (to_size <= from_size) {
+    if (to_size < from_size) {
         return Invalid;
     }
 
@@ -1526,7 +1516,7 @@ std::int8_t Codegen::cast_score(Type* base_type, const Value& value) {
         return SameKind;
     }
 
-    if ((value_is_sint || value_is_uint) && (type_is_sint || type_is_uint)) {
+    if (to_size > from_size && value_is_uint && type_is_sint) {
         return SimilarKind;
     }
 
