@@ -14,6 +14,18 @@ pub fn(<T>) alloc_n(size: usize) ?[]mut T {
     return core::mem::as_mut_slice(data.! as *mut T, size);
 }
 
+pub fn(<T>) realloc(slice: []mut T, cap: usize) ?[]mut T {
+    let data = c::realloc(
+        slice.ptr as *mut c::void, cap * core::mem::sizeof(<T>)()
+    );
+
+    if data == null {
+        return null;
+    }
+
+    return core::mem::as_mut_slice(data.! as *mut T, cap);
+}
+
 pub fn(<T>) free(ptr: *mut T) {
     c::free(ptr as *mut c::void);
 }

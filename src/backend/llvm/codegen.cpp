@@ -2713,7 +2713,9 @@ Codegen::GenericMethod
 Codegen::get_generic_method(Type* type, std::string_view name) {
     if (auto* ptr = dyn_cast<types::Pointer>(type)) {
         type = ptr->type;
-    } else if (auto* struct_type = dyn_cast<types::Struct>(type)) {
+    }
+
+    if (auto* struct_type = dyn_cast<types::Struct>(type)) {
         if (struct_type->origin) {
             auto method = struct_type->origin->associated_fns.find(name);
 

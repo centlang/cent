@@ -1,0 +1,85 @@
+with std::alloc;
+with std::mem;
+
+pub type(<T>) Vector {
+    data: []mut T,
+    _cap: usize,
+}
+
+for(<T>) Vector {
+    pub fn init(cap: usize = 0) Self {
+        mut data: []mut T;
+
+        if cap != 0 {
+            data = alloc::alloc_n(<T>)(cap) ?? core::panic("allocation failed");
+        }
+
+        return Self { data: data, _cap: cap };
+    }
+
+    pub fn free(self: *mut Self) {
+        alloc::free_n(self.data);
+    }
+
+    pub fn grow(self: *mut Self, by: usize) {
+        self.reserve(self.data.len + by);
+    }
+
+    pub fn reserve(self: *mut Self, cap: usize) {
+        if cap <= self._cap { return; }
+
+        let len = self.data.len;
+
+        self.data = alloc::realloc(self.data, cap)
+            ?? core::panic("allocation failed");
+
+        self.data = self.data[:len];
+    }
+
+    pub fn push(self: *mut Self, value: T) {
+        if self.data.len == self._cap {
+            mut new_cap = self._cap * 2;
+
+            if new_cap == 0 {
+                new_cap = 4;
+            }
+
+            self.reserve(new_cap);
+        }
+
+        let len = self.data.len;
+
+        self.data = core::mem::as_mut_slice(self.data.ptr, len + 1);
+        self.data[len] = value;
+    }
+
+    pub fn push_n(self: *mut Self, values: []T) {
+        let old_len = self.data.len;
+        let new_len = self.data.len + values.len;
+
+        if self._cap < new_len {
+            mut new_cap = self._cap * 2;
+
+            if new_cap == 0 {
+                new_cap = 4;
+            }
+
+            if new_cap < new_len {
+                new_cap = new_len;
+            }
+
+            self.reserve(new_cap);
+        }
+
+        self.data = core::mem::as_mut_slice(self.data.ptr, new_len);
+        mem::copy(self.data[old_len:], values);
+    }
+
+    pub fn pop(self: *mut Self) {
+        if self.data.len == 0 {
+            return;
+        }
+
+        self.data = self.data[:self.data.len - 1];
+    }
+}
