@@ -462,7 +462,28 @@ void Lexer::number() {
 
     get_int();
 
-    if (eof()) {
+    auto exponent = [&] {
+        m_token.value += get();
+
+        if (!eof() && peek() == '-') {
+            m_token.value += get();
+        }
+
+        if (eof() || !is_digit(peek(), base)) {
+            error("expected exponent");
+            return;
+        }
+
+        get_int();
+    };
+
+    if (eof() || base != 10) {
+        return;
+    }
+
+    if (peek() == 'e') {
+        m_token.type = Token::Type::FloatLiteral;
+        exponent();
         return;
     }
 
@@ -470,20 +491,22 @@ void Lexer::number() {
         return;
     }
 
-    std::size_t offset = m_offset;
+    auto offset = m_offset;
     get();
 
-    if (!is_digit(peek(), base)) {
+    if (eof() || !is_digit(peek(), base)) {
         m_offset = offset;
         return;
     }
 
-    m_token.value += '.';
-
-    m_token.value += get();
     m_token.type = Token::Type::FloatLiteral;
 
+    m_token.value += '.';
     get_int();
+
+    if (!eof() && peek() == 'e') {
+        exponent();
+    }
 }
 
 void Lexer::string() {
