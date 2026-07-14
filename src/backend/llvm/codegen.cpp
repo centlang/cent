@@ -456,13 +456,19 @@ void Codegen::generate(const ast::Module& module) {
         if (imported.named_imports.empty()) {
             m_current_scope = &scope->scopes[*submodule.name];
             generate(submodule);
+            continue;
+        }
+
+        if (auto generated = m_generated_modules.find(submodule.path);
+            generated != m_generated_modules.end()) {
+            m_current_scope = &generated->second;
         } else {
             m_current_scope = &m_generated_modules[submodule.path];
             generate(submodule);
+        }
 
-            for (const auto& imp : imported.named_imports) {
-                copy_import(imp, *scope);
-            }
+        for (const auto& imp : imported.named_imports) {
+            copy_import(imp, *scope);
         }
     }
 
