@@ -610,6 +610,10 @@ private:
 
     std::vector<std::unique_ptr<Type>> m_named_types;
 
+    std::vector<std::unique_ptr<GenericStruct>> m_generic_struct_pool;
+    std::vector<std::unique_ptr<GenericUnion>> m_generic_union_pool;
+    std::vector<std::unique_ptr<GenericFunction>> m_generic_fn_pool;
+
     std::map<
         GenericStruct*,
         std::map<std::vector<Type*>, std::unique_ptr<types::Struct>>>

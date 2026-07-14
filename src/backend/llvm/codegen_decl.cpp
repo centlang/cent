@@ -145,8 +145,11 @@ Value Codegen::generate(const ast::Struct& decl) {
         result.name = prefix_join(m_current_scope_prefix, decl.name.value);
         result.fields = std::move(fields);
 
+        m_generic_struct_pool.push_back(
+            std::make_unique<GenericStruct>(std::move(result)));
+
         m_current_scope->generic_structs[decl.name.value] = {
-            .element = std::move(result),
+            .element = m_generic_struct_pool.back().get(),
             .is_public = decl.is_public,
             .unit = m_current_unit};
 
@@ -312,8 +315,11 @@ Value Codegen::generate(const ast::Union& decl) {
             result.tag_type = tag_type;
         }
 
+        m_generic_union_pool.push_back(
+            std::make_unique<GenericUnion>(std::move(result)));
+
         m_current_scope->generic_unions[decl.name.value] = {
-            .element = std::move(result),
+            .element = m_generic_union_pool.back().get(),
             .is_public = decl.is_public,
             .unit = m_current_unit};
 
@@ -1049,8 +1055,11 @@ void Codegen::generate_fn_proto(const ast::FnDecl& decl) {
         result.scope = m_current_scope;
         result.source_file = m_filename;
 
+        m_generic_fn_pool.push_back(
+            std::make_unique<GenericFunction>(std::move(result)));
+
         m_current_scope->generic_fns[decl.name.value] = {
-            .element = std::move(result),
+            .element = m_generic_fn_pool.back().get(),
             .is_public = decl.is_public,
             .unit = m_current_unit};
 

@@ -231,61 +231,75 @@ void Codegen::create_core_mem() {
     auto* t_param = new types::TypeParam("T");
     auto* usize = m_primitive_types["usize"].get();
 
-    m_core_module.scopes["mem"].generic_fns = {
-        {"as_mut_slice",
-         {.element =
-              {.offset = 0,
-               .name = "as_mut_slice",
-               .return_type = get_slice_type(t_param, true),
-               .params =
-                   {
-                       {.name = "ptr",
-                        .type = get_ptr_type(t_param, true),
-                        .is_mutable = false},
-                       {.name = "len", .type = usize, .is_mutable = false},
-                   },
-               .default_args = {},
-               .type_params = {t_param},
-               .parent_type_params = {},
-               .kind = GenericFunction::FnKind::AsMutSlice,
-               .has_params = false,
-               .prefix = "",
-               .source_file = ""},
-          .is_public = true}},
-        {"as_slice",
-         {.element =
-              {.offset = 0,
-               .name = "as_mut_slice",
-               .return_type = get_slice_type(t_param, false),
-               .params =
-                   {
-                       {.name = "ptr",
-                        .type = get_ptr_type(t_param, false),
-                        .is_mutable = false},
-                       {.name = "len", .type = usize, .is_mutable = false},
-                   },
-               .default_args = {},
-               .type_params = {t_param},
-               .parent_type_params = {},
-               .kind = GenericFunction::FnKind::AsSlice,
-               .has_params = false,
-               .prefix = "",
-               .source_file = ""},
-          .is_public = true}},
-        {"sizeof",
-         {.element =
-              {.offset = 0,
-               .name = "as_mut_slice",
-               .return_type = usize,
-               .params = {},
-               .default_args = {},
-               .type_params = {t_param},
-               .parent_type_params = {},
-               .kind = GenericFunction::FnKind::Sizeof,
-               .has_params = false,
-               .prefix = "",
-               .source_file = ""},
-          .is_public = true}}};
+    auto gen_fn = [&](GenericFunction func) -> GenericFunction* {
+        m_generic_fn_pool.push_back(
+            std::make_unique<GenericFunction>(std::move(func)));
+
+        return m_generic_fn_pool.back().get();
+    };
+
+    m_core_module.scopes["mem"].generic_fns["as_mut_slice"] = {
+        .element = gen_fn({
+            .offset = 0,
+            .name = "as_mut_slice",
+            .return_type = get_slice_type(t_param, true),
+            .params =
+                {
+                    {.name = "ptr",
+                     .type = get_ptr_type(t_param, true),
+                     .is_mutable = false},
+                    {.name = "len", .type = usize, .is_mutable = false},
+                },
+            .default_args = {},
+            .type_params = {t_param},
+            .parent_type_params = {},
+            .kind = GenericFunction::FnKind::AsMutSlice,
+            .has_params = false,
+            .prefix = "",
+            .source_file = "",
+        }),
+        .is_public = true,
+    };
+
+    m_core_module.scopes["mem"].generic_fns["as_slice"] = {
+        .element = gen_fn({
+            .offset = 0,
+            .name = "as_slice",
+            .return_type = get_slice_type(t_param, false),
+            .params =
+                {
+                    {.name = "ptr",
+                     .type = get_ptr_type(t_param, false),
+                     .is_mutable = false},
+                    {.name = "len", .type = usize, .is_mutable = false},
+                },
+            .default_args = {},
+            .type_params = {t_param},
+            .parent_type_params = {},
+            .kind = GenericFunction::FnKind::AsSlice,
+            .has_params = false,
+            .prefix = "",
+            .source_file = "",
+        }),
+        .is_public = true,
+    };
+
+    m_core_module.scopes["mem"].generic_fns["sizeof"] = {
+        .element = gen_fn({
+            .offset = 0,
+            .name = "sizeof",
+            .return_type = usize,
+            .params = {},
+            .default_args = {},
+            .type_params = {t_param},
+            .parent_type_params = {},
+            .kind = GenericFunction::FnKind::Sizeof,
+            .has_params = false,
+            .prefix = "",
+            .source_file = "",
+        }),
+        .is_public = true,
+    };
 }
 
 void Codegen::create_main() {
@@ -2187,7 +2201,7 @@ GenericStruct* Codegen::get_generic_struct(
         error(offset, "{} is private", log::quoted(name));
     }
 
-    return &type->second.element;
+    return type->second.element;
 }
 
 GenericUnion* Codegen::get_generic_union(
@@ -2202,7 +2216,7 @@ GenericUnion* Codegen::get_generic_union(
         error(offset, "{} is private", log::quoted(name));
     }
 
-    return &type->second.element;
+    return type->second.element;
 }
 
 GenericFunction* Codegen::get_generic_fn(
@@ -2217,7 +2231,7 @@ GenericFunction* Codegen::get_generic_fn(
         error(offset, "{} is private", log::quoted(name));
     }
 
-    return &func->second.element;
+    return func->second.element;
 }
 
 Type* Codegen::get_type(
