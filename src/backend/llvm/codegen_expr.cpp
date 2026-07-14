@@ -1333,6 +1333,15 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
         return Value{.type = usize, .value = array->size};
     }
 
+    if (auto* pointer = dyn_cast<types::Pointer>(parent.type)) {
+        parent = {
+            .type = pointer->type,
+            .value = load_rvalue(parent).value,
+            .ptr_depth = 1,
+            .is_mutable = pointer->is_mutable,
+            .memcpy = true};
+    }
+
     if (auto* union_type = dyn_cast<types::Union>(parent.type)) {
         auto index =
             get_member(static_cast<llvm::StructType*>(union_type->llvm_type));
@@ -1345,48 +1354,23 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
             union_type->fields[*index], parent, union_member_value);
     }
 
-    if (auto* pointer = dyn_cast<types::Pointer>(parent.type)) {
-        auto* type = dyn_cast<types::Struct>(pointer->type);
+    auto* struct_type = dyn_cast<types::Struct>(parent.type);
 
-        if (!type) {
-            not_a_struct();
-            return Value::poisoned();
-        }
-
-        parent = load_rvalue(parent);
-
-        auto index =
-            get_member(static_cast<llvm::StructType*>(type->llvm_type));
-
-        if (!index) {
-            return Value::poisoned();
-        }
-
-        return Value{
-            .type = type->fields[*index],
-            .value = m_builder.CreateStructGEP(
-                type->llvm_type, parent.value,
-                static_cast<std::uint32_t>(*index)),
-            .ptr_depth = 1,
-            .is_mutable = pointer->is_mutable};
-    }
-
-    auto* type = dyn_cast<types::Struct>(parent.type);
-
-    if (!type) {
+    if (!struct_type) {
         not_a_struct();
-
         return Value::poisoned();
     }
 
-    auto index = get_member(static_cast<llvm::StructType*>(type->llvm_type));
+    auto index =
+        get_member(static_cast<llvm::StructType*>(struct_type->llvm_type));
 
     if (!index) {
         return Value::poisoned();
     }
 
     return get_struct_member(
-        type->fields[*index], parent, static_cast<std::uint32_t>(*index));
+        struct_type->fields[*index], parent,
+        static_cast<std::uint32_t>(*index));
 }
 
 Value Codegen::generate(const ast::IndexExpr& expr) {
