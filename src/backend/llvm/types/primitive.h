@@ -145,6 +145,18 @@ struct Optional : detail::Ty<Optional, Type::Kind::Optional> {
     Type* type;
 };
 
+struct Result : detail::Ty<Result, Type::Kind::Result> {
+    [[nodiscard]] Result(llvm::Type* llvm_type, Type* success, Type* error)
+    : Ty{llvm_type}, success{success}, error{error} {}
+
+    [[nodiscard]] std::string to_string() const override {
+        return "!" + success->to_string() + " " + error->to_string();
+    }
+
+    Type* success;
+    Type* error;
+};
+
 struct Range : detail::Ty<Range, Type::Kind::Range> {
     [[nodiscard]] Range(llvm::Type* llvm_type, bool inclusive, Type* type)
     : Ty{llvm_type}, inclusive{inclusive}, type{type} {}

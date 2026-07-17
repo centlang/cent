@@ -47,6 +47,7 @@ struct Type {
 
         Pointer,
         Optional,
+        Result,
         Range,
         Array,
         VarLenArray,

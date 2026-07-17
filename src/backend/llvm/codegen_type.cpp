@@ -9,6 +9,7 @@
 #include "ast/type/named_type.h"
 #include "ast/type/optional.h"
 #include "ast/type/pointer.h"
+#include "ast/type/result.h"
 #include "ast/type/slice_type.h"
 #include "ast/type/tuple_type.h"
 
@@ -118,6 +119,22 @@ Type* Codegen::generate(const ast::Optional& type) {
     }
 
     return get_optional_type(contained);
+}
+
+Type* Codegen::generate(const ast::Result& type) {
+    auto* success = type.success->codegen(*this);
+
+    if (!success) {
+        return nullptr;
+    }
+
+    auto* error = type.error->codegen(*this);
+
+    if (!error) {
+        return nullptr;
+    }
+
+    return get_result_type(success, error);
 }
 
 Type* Codegen::generate(const ast::ArrayType& type) {
@@ -421,6 +438,31 @@ types::Optional* Codegen::get_optional_type(Type* type) {
     return result.get();
 }
 
+types::Result* Codegen::get_result_type(Type* success, Type* error) {
+    auto& result = m_result_types[std::make_pair(success, error)];
+
+    if (!result) {
+        if (!success->llvm_type || !error->llvm_type) {
+            result = std::make_unique<types::Result>(nullptr, success, error);
+            return result.get();
+        }
+
+        auto layout = m_module->getDataLayout();
+
+        auto* max_type = layout.getTypeAllocSize(success->llvm_type) >=
+                                 layout.getTypeAllocSize(error->llvm_type)
+                             ? success->llvm_type
+                             : error->llvm_type;
+
+        result = std::make_unique<types::Result>(
+            llvm::StructType::create(
+                {max_type, llvm::Type::getInt1Ty(m_context)}),
+            success, error);
+    }
+
+    return result.get();
+}
+
 types::Range* Codegen::get_range_type(Type* type, bool inclusive) {
     auto& result = m_range_types[std::make_pair(type, inclusive)];
 
@@ -467,6 +509,11 @@ Type* Codegen::unwrap_type(Type* type, bool ignore_distinct) {
 
     if (auto* optional = dyn_cast<types::Optional>(type)) {
         return get_optional_type(unwrap_type(optional->type));
+    }
+
+    if (auto* result = dyn_cast<types::Result>(type)) {
+        return get_result_type(
+            unwrap_type(result->success), unwrap_type(result->error));
     }
 
     if (auto* range = dyn_cast<types::Range>(type)) {

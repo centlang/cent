@@ -28,6 +28,7 @@
 #include "ast/type/named_type.h"
 #include "ast/type/optional.h"
 #include "ast/type/pointer.h"
+#include "ast/type/result.h"
 #include "ast/type/slice_type.h"
 #include "ast/type/tuple_type.h"
 
@@ -1128,6 +1129,23 @@ std::unique_ptr<ast::Type> Parser::expect_type() {
 
         return std::make_unique<ast::Pointer>(
             offset, std::move(type), is_mutable);
+    }
+
+    if (match_next(Bang)) {
+        auto success = expect_type();
+
+        if (!success) {
+            return nullptr;
+        }
+
+        auto error = expect_type();
+
+        if (!error) {
+            return nullptr;
+        }
+
+        return std::make_unique<ast::Result>(
+            offset, std::move(success), std::move(error));
     }
 
     if (match_next(Question)) {

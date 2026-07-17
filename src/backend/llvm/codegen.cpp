@@ -1431,6 +1431,18 @@ std::int8_t Codegen::cast_score(Type* base_type, const Value& value) {
         return SimilarKind;
     }
 
+    if (const auto* result = dyn_cast<types::Result>(base_type)) {
+        auto* success = unwrap_type(result->success);
+        auto* error = unwrap_type(result->error);
+
+        if (success == error ||
+            (success != base_value_type && error != base_value_type)) {
+            return Invalid;
+        }
+
+        return SimilarKind;
+    }
+
     if (auto* slice = dyn_cast<types::Slice>(base_type)) {
         auto* slice_contained_type = unwrap_type(slice->type);
 
@@ -1646,6 +1658,39 @@ Value Codegen::cast(Type* type, const Value& value, bool implicit) {
         m_builder.CreateStore(
             llvm::ConstantInt::get(llvm::Type::getInt1Ty(m_context), true),
             bool_ptr);
+
+        return {
+            .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+    }
+
+    if (const auto* result = dyn_cast<types::Result>(base_type)) {
+        auto* success = unwrap_type(result->success, !implicit);
+        auto* error = unwrap_type(result->error, !implicit);
+
+        if (success == error ||
+            (success != base_value_type && error != base_value_type)) {
+            return Value::poisoned();
+        }
+
+        auto* variable = create_alloca(base_type);
+
+        if (!variable) {
+            return Value::poisoned();
+        }
+
+        auto* value_ptr = m_builder.CreateStructGEP(
+            base_type->llvm_type, variable, union_member_value);
+
+        auto* tag_ptr = m_builder.CreateStructGEP(
+            base_type->llvm_type, variable, union_member_tag);
+
+        create_store(value, value_ptr);
+
+        m_builder.CreateStore(
+            llvm::ConstantInt::get(
+                llvm::Type::getInt1Ty(m_context),
+                error == base_value_type ? 1 : 0),
+            tag_ptr);
 
         return {
             .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};

@@ -35,6 +35,7 @@ namespace cent::ast {
 struct NamedType;
 struct Pointer;
 struct Optional;
+struct Result;
 struct ArrayType;
 struct SliceType;
 struct TupleType;
@@ -110,6 +111,7 @@ public:
     [[nodiscard]] Type* generate(const ast::NamedType& type);
     [[nodiscard]] Type* generate(const ast::Pointer& type);
     [[nodiscard]] Type* generate(const ast::Optional& type);
+    [[nodiscard]] Type* generate(const ast::Result& type);
     [[nodiscard]] Type* generate(const ast::ArrayType& type);
     [[nodiscard]] Type* generate(const ast::ArrayType& type, std::size_t size);
     [[nodiscard]] Type* generate(const ast::SliceType& type);
@@ -316,6 +318,7 @@ private:
     [[nodiscard]] types::Array* get_array_type(Type* type, std::size_t size);
     [[nodiscard]] types::Tuple* get_tuple_type(const std::vector<Type*>& types);
     [[nodiscard]] types::Optional* get_optional_type(Type* type);
+    [[nodiscard]] types::Result* get_result_type(Type* success, Type* error);
     [[nodiscard]] types::Range* get_range_type(Type* type, bool inclusive);
 
     [[nodiscard]] types::VarLenArray*
@@ -602,6 +605,9 @@ private:
         m_range_types;
 
     std::map<Type*, std::unique_ptr<types::Optional>> m_optional_types;
+
+    std::map<std::pair<Type*, Type*>, std::unique_ptr<types::Result>>
+        m_result_types;
 
     using FnTypeKey = std::tuple<
         Type*, std::vector<Type*>, std::vector<llvm::Constant*>, bool, bool>;
