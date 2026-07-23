@@ -593,6 +593,7 @@ Token::Type Lexer::ident_type(std::string_view ident) {
         Kw{"in", Token::Type::In},
         Kw{"if", Token::Type::If},
         Kw{"else", Token::Type::Else},
+        Kw{"except", Token::Type::Except},
         Kw{"switch", Token::Type::Switch},
         Kw{"while", Token::Type::While},
         Kw{"for", Token::Type::For},

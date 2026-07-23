@@ -94,6 +94,7 @@ struct Token {
 
         If,
         Else,
+        Except,
         Switch,
 
         While,

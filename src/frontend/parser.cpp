@@ -2,6 +2,7 @@
 
 #include "ast/expr/as_expr.h"
 #include "ast/expr/call_expr.h"
+#include "ast/expr/except_expr.h"
 #include "ast/expr/identifier.h"
 #include "ast/expr/index_expr.h"
 #include "ast/expr/literals.h"
@@ -756,7 +757,33 @@ std::unique_ptr<ast::Expression> Parser::expect_range_expr(bool is_condition) {
 }
 
 std::unique_ptr<ast::Expression> Parser::expect_expr(bool is_condition) {
-    return expect_range_expr(is_condition);
+    auto expr = expect_range_expr(is_condition);
+
+    if (!expr) {
+        return nullptr;
+    }
+
+    if (!match_next(Token::Type::Except)) {
+        return expr;
+    }
+
+    std::optional<OffsetValue<std::string>> name = std::nullopt;
+
+    if (match(Token::Type::Identifier)) {
+        auto token = get();
+
+        name = OffsetValue{
+            .value = std::move(token.value), .offset = token.offset};
+    }
+
+    auto block = expect_block();
+
+    if (!block) {
+        return nullptr;
+    }
+
+    return std::make_unique<ast::ExceptExpr>(
+        expr->offset, std::move(expr), std::move(name), std::move(block));
 }
 
 void Parser::parse_decl(

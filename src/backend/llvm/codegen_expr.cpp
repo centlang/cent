@@ -10,6 +10,7 @@
 #include "ast/expr/as_expr.h"
 #include "ast/expr/binary_expr.h"
 #include "ast/expr/call_expr.h"
+#include "ast/expr/except_expr.h"
 #include "ast/expr/identifier.h"
 #include "ast/expr/index_expr.h"
 #include "ast/expr/literals.h"
@@ -112,6 +113,85 @@ Value Codegen::generate(const ast::UnaryExpr& expr) {
     default:
         return Value::poisoned();
     }
+}
+
+Value Codegen::generate(const ast::ExceptExpr& expr) {
+    auto value = expr.value->codegen(*this);
+
+    if (!value.ok()) {
+        return Value::poisoned();
+    }
+
+    auto* base_type = unwrap_type(value.type);
+    auto* function = m_builder.GetInsertBlock()->getParent();
+
+    auto* success_block = llvm::BasicBlock::Create(m_context, "", function);
+    auto* handler_block = llvm::BasicBlock::Create(m_context, "", function);
+
+    auto must_diverge = [&] {
+        error(expr.block->offset, "except handler must diverge");
+    };
+
+    if (auto* optional = dyn_cast<types::Optional>(base_type)) {
+        auto* optional_bool = get_optional_bool(value);
+        m_builder.CreateCondBr(optional_bool, success_block, handler_block);
+
+        m_builder.SetInsertPoint(handler_block);
+
+        if (expr.name) {
+            error(expr.name->offset, "optional has no error value to capture");
+            return Value::poisoned();
+        }
+
+        expr.block->codegen(*this);
+
+        if (!m_builder.GetInsertBlock()->getTerminator()) {
+            must_diverge();
+            return Value::poisoned();
+        }
+
+        m_builder.SetInsertPoint(success_block);
+        auto* optional_value = get_optional_value(value);
+
+        return {.type = optional->type, .value = optional_value};
+    }
+
+    auto* result_type = dyn_cast<types::Result>(base_type);
+
+    if (!result_type) {
+        error(expr.offset, "except requires an optional or result type");
+        return Value::poisoned();
+    }
+
+    auto* tag = load_struct_member(
+        llvm::Type::getInt1Ty(m_context), value, union_member_tag);
+
+    m_builder.CreateCondBr(tag, handler_block, success_block);
+    m_builder.SetInsertPoint(handler_block);
+
+    if (expr.name) {
+        auto error =
+            get_struct_member(result_type->error, value, union_member_value);
+
+        auto names = m_current_scope->names;
+
+        m_current_scope->names[expr.name->value] = {
+            .element = error, .is_public = true};
+
+        expr.block->codegen(*this);
+
+        m_current_scope->names = std::move(names);
+    } else {
+        expr.block->codegen(*this);
+    }
+
+    if (!m_builder.GetInsertBlock()->getTerminator()) {
+        must_diverge();
+        return Value::poisoned();
+    }
+
+    m_builder.SetInsertPoint(success_block);
+    return get_struct_member(result_type->success, value, union_member_value);
 }
 
 Value Codegen::generate(const ast::UnwrapExpr& expr) {
