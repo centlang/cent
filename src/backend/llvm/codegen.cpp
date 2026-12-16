@@ -481,6 +481,8 @@ void Codegen::generate(const ast::Module& module) {
             generate(submodule);
         }
 
+        m_filename = filename;
+
         for (const auto& imp : imported.named_imports) {
             copy_import(imp, *scope);
         }
@@ -2396,34 +2398,46 @@ void Codegen::copy_import(const ast::NamedImport& imp, Scope& scope) {
     const auto& name = imp.name.value;
     const auto& alias = imp.alias ? imp.alias->value : name;
 
+    bool found = false;
+
     if (auto type_it = m_current_scope->types.find(name);
         type_it != m_current_scope->types.end()) {
         scope.types[alias] = type_it->second;
+        found = true;
     }
 
     if (auto name_it = m_current_scope->names.find(name);
         name_it != m_current_scope->names.end()) {
         scope.names[alias] = name_it->second;
+        found = true;
     }
 
     if (auto fn_it = m_current_scope->generic_fns.find(name);
         fn_it != m_current_scope->generic_fns.end()) {
         scope.generic_fns[alias] = fn_it->second;
+        found = true;
     }
 
     if (auto struct_it = m_current_scope->generic_structs.find(name);
         struct_it != m_current_scope->generic_structs.end()) {
         scope.generic_structs[alias] = struct_it->second;
+        found = true;
     }
 
     if (auto union_it = m_current_scope->generic_unions.find(name);
         union_it != m_current_scope->generic_unions.end()) {
         scope.generic_unions[alias] = union_it->second;
+        found = true;
     }
 
     if (auto scope_it = m_current_scope->scopes.find(name);
         scope_it != m_current_scope->scopes.end()) {
         scope.scopes[alias] = scope_it->second;
+        found = true;
+    }
+
+    if (!found) {
+        error(imp.name.offset, "no such name: {}", log::quoted(name));
     }
 }
 
