@@ -1247,7 +1247,8 @@ Value Codegen::primitive_cast_constant(
         .type = type,
         .value = llvm::ConstantInt::get(
             base_type->llvm_type,
-            type_is_sint ? val.getSExtValue() : val.getZExtValue())};
+            type_is_sint ? static_cast<std::uint64_t>(val.getSExtValue())
+                         : val.getZExtValue())};
 }
 
 Value Codegen::primitive_cast(Type* type, const Value& value, bool implicit) {

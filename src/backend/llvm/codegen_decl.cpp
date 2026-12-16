@@ -484,8 +484,10 @@ Value Codegen::generate(const ast::EnumDecl& decl) {
                 .unit = m_current_unit};
 
             if (auto* constant = llvm::dyn_cast<llvm::ConstantInt>(val.value)) {
-                number = type->is_sint() ? constant->getSExtValue()
-                                         : constant->getZExtValue();
+                number =
+                    type->is_sint()
+                        ? static_cast<std::uint64_t>(constant->getSExtValue())
+                        : constant->getZExtValue();
             } else {
                 error(field.value->offset, "not a constant");
                 return Value::poisoned();
