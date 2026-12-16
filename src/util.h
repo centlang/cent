@@ -50,7 +50,8 @@ closest_match(std::string_view name, const Maps&... maps) {
     static constexpr auto u8_max = (std::numeric_limits<std::uint8_t>::max)();
     static constexpr std::uint8_t max_threshold = 5;
 
-    auto threshold = std::min<std::uint8_t>(name.size() / 2, max_threshold);
+    auto threshold =
+        std::min(static_cast<std::uint8_t>(name.size() / 2), max_threshold);
 
     std::string_view result;
     std::uint8_t min_distance = u8_max;
