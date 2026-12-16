@@ -3,6 +3,11 @@
 
 #ifdef _WIN32
 #include <array>
+
+#ifndef NOMINMAX
+#define NOMINMAX 1
+#endif
+
 #include <windows.h>
 #else
 #include <sys/types.h>
