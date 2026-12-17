@@ -427,10 +427,10 @@ types::Optional* Codegen::get_optional_type(Type* type) {
             result = std::make_unique<types::Optional>(type->llvm_type, type);
         } else {
             result = std::make_unique<types::Optional>(
-                type->llvm_type
-                    ? llvm::StructType::create(
-                          {type->llvm_type, llvm::Type::getInt1Ty(m_context)})
-                    : nullptr,
+                type->llvm_type ? llvm::StructType::create(
+                                      {type->llvm_type,
+                                       m_primitive_types["bool"]->llvm_type})
+                                : nullptr,
                 type);
         }
     }
@@ -456,7 +456,7 @@ types::Result* Codegen::get_result_type(Type* success, Type* error) {
 
         result = std::make_unique<types::Result>(
             llvm::StructType::create(
-                {max_type, llvm::Type::getInt1Ty(m_context)}),
+                {max_type, m_primitive_types["bool"]->llvm_type}),
             success, error);
     }
 

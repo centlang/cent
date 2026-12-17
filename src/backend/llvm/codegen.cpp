@@ -64,8 +64,7 @@ std::unique_ptr<llvm::Module> Codegen::generate() {
     m_primitive_types["f64"] =
         std::make_unique<types::F64>(llvm::Type::getDoubleTy(m_context));
 
-    m_primitive_types["bool"] =
-        std::make_unique<types::Bool>(llvm::Type::getInt1Ty(m_context));
+    m_primitive_types["bool"] = std::make_unique<types::Bool>(int8);
 
     m_primitive_types["never"] = std::make_unique<types::Never>(void_type);
 
@@ -111,7 +110,8 @@ void Codegen::create_core() {
     auto* assert_fail = llvm::BasicBlock::Create(m_context, "", assert_fn);
     auto* assert_ok = llvm::BasicBlock::Create(m_context, "", assert_fn);
 
-    m_builder.CreateCondBr(assert_fn->getArg(0), assert_ok, assert_fail);
+    m_builder.CreateCondBr(
+        to_condition(assert_fn->getArg(0)), assert_ok, assert_fail);
 
     m_builder.SetInsertPoint(assert_fail);
 
@@ -1641,7 +1641,7 @@ Value Codegen::cast(Type* type, const Value& value, bool implicit) {
                 .value = llvm::ConstantStruct::get(
                     static_cast<llvm::StructType*>(base_type->llvm_type),
                     {val, llvm::ConstantInt::get(
-                              llvm::Type::getInt1Ty(m_context), true)})};
+                              m_primitive_types["bool"]->llvm_type, true)})};
         }
 
         auto* variable = create_alloca(base_type);
@@ -1659,7 +1659,7 @@ Value Codegen::cast(Type* type, const Value& value, bool implicit) {
         create_store(value, value_ptr);
 
         m_builder.CreateStore(
-            llvm::ConstantInt::get(llvm::Type::getInt1Ty(m_context), true),
+            llvm::ConstantInt::get(m_primitive_types["bool"]->llvm_type, true),
             bool_ptr);
 
         return {
@@ -1691,7 +1691,7 @@ Value Codegen::cast(Type* type, const Value& value, bool implicit) {
 
         m_builder.CreateStore(
             llvm::ConstantInt::get(
-                llvm::Type::getInt1Ty(m_context),
+                m_primitive_types["bool"]->llvm_type,
                 error == base_value_type ? 1 : 0),
             tag_ptr);
 
@@ -2191,8 +2191,29 @@ llvm::Value* Codegen::get_optional_bool(const Value& value) {
         return m_builder.CreateICmpNE(load_rvalue(value).value, null);
     }
 
-    return load_struct_member(
-        llvm::Type::getInt1Ty(m_context), value, optional_member_bool);
+    auto* tag = load_struct_member(
+        m_primitive_types["bool"]->llvm_type, value, optional_member_bool);
+
+    return to_condition(tag);
+}
+
+llvm::Value* Codegen::to_condition(llvm::Value* value) {
+    if (value->getType()->isIntegerTy(1)) {
+        return value;
+    }
+
+    return m_builder.CreateICmpNE(
+        value, llvm::ConstantInt::get(value->getType(), 0));
+}
+
+llvm::Value* Codegen::from_condition(llvm::Value* value) {
+    auto* bool_type = m_primitive_types["bool"].get();
+
+    if (value->getType() == bool_type->llvm_type) {
+        return value;
+    }
+
+    return m_builder.CreateZExt(value, bool_type->llvm_type);
 }
 
 llvm::Value* Codegen::get_optional_value(const Value& value) {

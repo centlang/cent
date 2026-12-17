@@ -69,7 +69,10 @@ Value Codegen::generate(const ast::UnaryExpr& expr) {
 
         return Value{
             .type = value.type,
-            .value = m_builder.CreateNot(load_rvalue(value).value)};
+            .value = from_condition(m_builder.CreateICmpEQ(
+                load_rvalue(value).value,
+                llvm::ConstantInt::get(
+                    m_primitive_types["bool"]->llvm_type, 0)))};
     case Star: {
         auto* pointer = dyn_cast<types::Pointer>(base_type);
 
@@ -164,9 +167,9 @@ Value Codegen::generate(const ast::ExceptExpr& expr) {
     }
 
     auto* tag = load_struct_member(
-        llvm::Type::getInt1Ty(m_context), value, union_member_tag);
+        m_primitive_types["bool"]->llvm_type, value, union_member_tag);
 
-    m_builder.CreateCondBr(tag, handler_block, success_block);
+    m_builder.CreateCondBr(to_condition(tag), handler_block, success_block);
     m_builder.SetInsertPoint(handler_block);
 
     if (expr.name) {
@@ -328,7 +331,7 @@ Value Codegen::generate(const ast::BoolLiteral& expr) {
     return Value{
         .type = m_primitive_types["bool"].get(),
         .value = llvm::ConstantInt::get(
-            llvm::Type::getInt1Ty(m_context), expr.value)};
+            m_primitive_types["bool"]->llvm_type, expr.value)};
 }
 
 Value Codegen::generate([[maybe_unused]] const ast::NullLiteral& expr) {
@@ -1773,9 +1776,11 @@ Value Codegen::generate_bin_logical_expr(
         auto* end = llvm::BasicBlock::Create(m_context, "", function);
 
         if (oper.value == AndAnd) {
-            m_builder.CreateCondBr(load_rvalue(lhs_value).value, next, end);
+            m_builder.CreateCondBr(
+                to_condition(load_rvalue(lhs_value).value), next, end);
         } else {
-            m_builder.CreateCondBr(load_rvalue(lhs_value).value, end, next);
+            m_builder.CreateCondBr(
+                to_condition(load_rvalue(lhs_value).value), end, next);
         }
 
         m_builder.SetInsertPoint(next);
@@ -1910,7 +1915,9 @@ Value Codegen::generate_bin_expr(
                 val = m_builder.CreateNot(val);
             }
 
-            return Value{.type = m_primitive_types["bool"].get(), .value = val};
+            return Value{
+                .type = m_primitive_types["bool"].get(),
+                .value = from_condition(val)};
         }
     }
 
@@ -2038,68 +2045,72 @@ Value Codegen::generate_bin_expr(
         if (value_base_type->is_float()) {
             return Value{
                 .type = m_primitive_types["bool"].get(),
-                .value = m_builder.CreateFCmpOLT(value_x.value, value_y.value)};
+                .value = from_condition(
+                    m_builder.CreateFCmpOLT(value_x.value, value_y.value))};
         }
 
         return Value{
             .type = m_primitive_types["bool"].get(),
-            .value =
+            .value = from_condition(
                 value_base_type->is_sint()
                     ? m_builder.CreateICmpSLT(value_x.value, value_y.value)
-                    : m_builder.CreateICmpULT(value_x.value, value_y.value)};
+                    : m_builder.CreateICmpULT(value_x.value, value_y.value))};
     case Greater:
         if (value_base_type->is_float()) {
             return Value{
                 .type = m_primitive_types["bool"].get(),
-                .value = m_builder.CreateFCmpOGT(value_x.value, value_y.value)};
+                .value = from_condition(
+                    m_builder.CreateFCmpOGT(value_x.value, value_y.value))};
         }
 
         return Value{
             .type = m_primitive_types["bool"].get(),
-            .value =
+            .value = from_condition(
                 value_base_type->is_sint()
                     ? m_builder.CreateICmpSGT(value_x.value, value_y.value)
-                    : m_builder.CreateICmpUGT(value_x.value, value_y.value)};
+                    : m_builder.CreateICmpUGT(value_x.value, value_y.value))};
     case EqualEqual:
         return Value{
             .type = m_primitive_types["bool"].get(),
-            .value =
+            .value = from_condition(
                 value_base_type->is_float()
                     ? m_builder.CreateFCmpOEQ(value_x.value, value_y.value)
-                    : m_builder.CreateICmpEQ(value_x.value, value_y.value)};
+                    : m_builder.CreateICmpEQ(value_x.value, value_y.value))};
     case BangEqual:
         return Value{
             .type = m_primitive_types["bool"].get(),
-            .value =
+            .value = from_condition(
                 value_base_type->is_float()
                     ? m_builder.CreateFCmpUNE(value_x.value, value_y.value)
-                    : m_builder.CreateICmpNE(value_x.value, value_y.value)};
+                    : m_builder.CreateICmpNE(value_x.value, value_y.value))};
     case GreaterEqual:
         if (value_base_type->is_float()) {
             return Value{
                 .type = m_primitive_types["bool"].get(),
-                .value = m_builder.CreateFCmpOGE(value_x.value, value_y.value)};
+                .value = from_condition(
+                    m_builder.CreateFCmpOGE(value_x.value, value_y.value))};
         }
 
         return Value{
             .type = m_primitive_types["bool"].get(),
-            .value =
+            .value = from_condition(
                 value_base_type->is_sint()
                     ? m_builder.CreateICmpSGE(value_x.value, value_y.value)
-                    : m_builder.CreateICmpUGE(value_x.value, value_y.value)};
+                    : m_builder.CreateICmpUGE(value_x.value, value_y.value))};
     case LessEqual:
         if (value_base_type->is_float()) {
             return Value{
                 .type = m_primitive_types["bool"].get(),
-                .value = m_builder.CreateFCmpOLE(value_x.value, value_y.value)};
+                .value = from_condition(
+                    m_builder.CreateFCmpOLE(value_x.value, value_y.value))};
         }
 
         return Value{
             .type = m_primitive_types["bool"].get(),
-            .value =
+            .value = from_condition(
                 value_base_type->is_sint()
                     ? m_builder.CreateICmpSLE(value_x.value, value_y.value)
-                    : m_builder.CreateICmpULE(value_x.value, value_y.value)};
+                    : m_builder.CreateICmpULE(value_x.value, value_y.value))};
     default:
         return Value::poisoned();
     }

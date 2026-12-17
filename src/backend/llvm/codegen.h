@@ -271,6 +271,9 @@ private:
     [[nodiscard]] llvm::Value* get_optional_bool(const Value& value);
     [[nodiscard]] llvm::Value* get_optional_value(const Value& value);
 
+    [[nodiscard]] llvm::Value* to_condition(llvm::Value* value);
+    [[nodiscard]] llvm::Value* from_condition(llvm::Value* value);
+
     [[nodiscard]] Value get_struct_member(
         Type* member_type, const Value& value, std::uint32_t index);
 

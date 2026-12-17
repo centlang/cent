@@ -152,7 +152,8 @@ Value Codegen::generate(const ast::IfElse& stmt) {
     if (!stmt.else_block) {
         auto* end = llvm::BasicBlock::Create(m_context, "", function);
 
-        m_builder.CreateCondBr(load_rvalue(condition).value, if_block, end);
+        m_builder.CreateCondBr(
+            to_condition(load_rvalue(condition).value), if_block, end);
 
         m_builder.SetInsertPoint(if_block);
         stmt.if_block->codegen(*this);
@@ -167,7 +168,8 @@ Value Codegen::generate(const ast::IfElse& stmt) {
     }
 
     auto* else_block = llvm::BasicBlock::Create(m_context, "", function);
-    m_builder.CreateCondBr(load_rvalue(condition).value, if_block, else_block);
+    m_builder.CreateCondBr(
+        to_condition(load_rvalue(condition).value), if_block, else_block);
 
     m_builder.SetInsertPoint(if_block);
     stmt.if_block->codegen(*this);
@@ -380,7 +382,8 @@ Value Codegen::generate(const ast::WhileLoop& stmt) {
         return Value::poisoned();
     }
 
-    m_builder.CreateCondBr(load_rvalue(condition).value, loop_body, m_loop_end);
+    m_builder.CreateCondBr(
+        to_condition(load_rvalue(condition).value), loop_body, m_loop_end);
 
     m_builder.SetInsertPoint(loop_body);
 
