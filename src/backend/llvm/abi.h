@@ -263,6 +263,10 @@ pass_by_ref(llvm::Type* type, const llvm::DataLayout& layout) {
 
 [[nodiscard]] inline llvm::Type*
 lower(Type* type, const llvm::DataLayout& layout, llvm::LLVMContext& context) {
+    if (!type->llvm_type->isAggregateType()) {
+        return type->llvm_type;
+    }
+
     auto size = layout.getTypeAllocSize(type->llvm_type);
 
     if (detail::pass_by_ref(size)) {
