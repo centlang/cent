@@ -1209,8 +1209,9 @@ Value Codegen::primitive_cast_constant(
 
     bool value_is_sint = base_value_type->is_sint();
 
-    bool value_is_uint = base_value_type->is_uint() ||
-                         (!implicit && is<types::Rune>(base_value_type));
+    bool value_is_uint =
+        base_value_type->is_uint() ||
+        (!implicit && is<types::Rune, types::Bool>(base_value_type));
 
     bool type_is_sint = base_type->is_sint();
 
@@ -1263,8 +1264,9 @@ Value Codegen::primitive_cast(Type* type, const Value& value, bool implicit) {
     bool value_is_sint = base_value_type->is_sint();
     bool value_is_ptr = is<types::Pointer>(base_value_type);
 
-    bool value_is_uint = base_value_type->is_uint() ||
-                         (!implicit && is<types::Rune>(base_value_type));
+    bool value_is_uint =
+        base_value_type->is_uint() ||
+        (!implicit && is<types::Rune, types::Bool>(base_value_type));
 
     if (!implicit) {
         if (auto* type = dyn_cast<types::Enum>(base_value_type)) {
