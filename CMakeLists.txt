@@ -156,6 +156,12 @@ install(DIRECTORY lib/ DESTINATION lib/cent)
 
 enable_testing()
 
+find_program(LLVM_OPT_EXE opt PATHS "${LLVM_TOOLS_BINARY_DIR}" NO_DEFAULT_PATH)
+
+if(NOT LLVM_OPT_EXE)
+    message(WARNING "`opt` not found: LLVM IR verification tests disabled")
+endif()
+
 file(GLOB_RECURSE TEST_SOURCES CONFIGURE_DEPENDS test/*.cn)
 set(TEST_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/test")
 
@@ -182,4 +188,30 @@ foreach(test_source ${TEST_SOURCES})
 
     add_test(NAME "${RUN_TEST}" COMMAND "${TEST_OUTPUT}")
     set_tests_properties("${RUN_TEST}" PROPERTIES DEPENDS "${BUILD_TEST}")
+
+    if(LLVM_OPT_EXE)
+        set(BUILD_IR_TEST "build_ir_${TEST_NAME}")
+        set(VERIFY_TEST "verify_${TEST_NAME}")
+        set(TEST_IR_OUTPUT "${TEST_OUTPUT}.ll")
+
+        add_test(
+            NAME "${BUILD_IR_TEST}"
+            COMMAND "$<TARGET_FILE:centc>" "${TEST_PATH}" -o "${TEST_IR_OUTPUT}"
+            --emit llvm-ir
+        )
+
+        set_property(
+            TEST "${BUILD_IR_TEST}" PROPERTY
+            ENVIRONMENT "CENTPATH=${CMAKE_SOURCE_DIR}/lib"
+        )
+
+        add_test(
+            NAME "${VERIFY_TEST}"
+            COMMAND "${LLVM_OPT_EXE}" "${TEST_IR_OUTPUT}" -passes=verify
+        )
+
+        set_tests_properties(
+            "${VERIFY_TEST}" PROPERTIES DEPENDS "${BUILD_IR_TEST}"
+        )
+    endif()
 endforeach()
