@@ -1769,6 +1769,12 @@ Value Codegen::cast(Type* type, const Value& value, bool implicit) {
             return Value::poisoned();
         }
 
+        auto array_value = materialize(value);
+
+        if (!array_value.ok()) {
+            return Value::poisoned();
+        }
+
         auto* variable = create_alloca(base_type);
 
         if (!variable) {
@@ -1782,7 +1788,7 @@ Value Codegen::cast(Type* type, const Value& value, bool implicit) {
             base_type->llvm_type, variable, slice_member_len);
 
         auto* ptr_value = m_builder.CreateGEP(
-            slice_contained_type->llvm_type, load_lvalue(value).value,
+            slice_contained_type->llvm_type, load_lvalue(array_value).value,
             llvm::ConstantInt::get(m_size, 0));
 
         m_builder.CreateStore(ptr_value, ptr_member);
@@ -2114,6 +2120,48 @@ Value Codegen::load_lvalue(const Value& value) {
     }
 
     return result;
+}
+
+Value Codegen::materialize(const Value& value) {
+    if (value.ptr_depth != 0 || !value.type->llvm_type ||
+        !value.type->llvm_type->isAggregateType()) {
+        return value;
+    }
+
+    if (auto* constant = llvm::dyn_cast<llvm::Constant>(value.value)) {
+        auto& global = m_constant_globals[constant];
+
+        if (!global) {
+            global = new llvm::GlobalVariable{
+                *m_module, value.type->llvm_type, true,
+                llvm::GlobalValue::PrivateLinkage, constant};
+
+            global->setAlignment(
+                m_module->getDataLayout().getPreferredAlign(global));
+        }
+
+        return {
+            .type = value.type,
+            .value = global,
+            .ptr_depth = 1,
+            .is_mutable = value.is_mutable,
+            .memcpy = true};
+    }
+
+    auto* variable = create_alloca(value.type);
+
+    if (!variable) {
+        return Value::poisoned();
+    }
+
+    create_store(value, variable);
+
+    return {
+        .type = value.type,
+        .value = variable,
+        .ptr_depth = 1,
+        .is_mutable = value.is_mutable,
+        .memcpy = true};
 }
 
 llvm::Value* Codegen::create_alloca(llvm::Type* type, llvm::Value* size) {

@@ -491,6 +491,12 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
             return Value::poisoned();
         }
 
+        value = materialize(value);
+
+        if (!value.ok()) {
+            return Value::poisoned();
+        }
+
         auto* usize_null = llvm::ConstantInt::get(m_size, 0);
 
         auto* index = create_alloca(m_size);

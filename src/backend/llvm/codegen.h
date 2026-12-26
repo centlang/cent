@@ -249,6 +249,8 @@ private:
     [[nodiscard]] Value load_rvalue(const Value& value);
     [[nodiscard]] Value load_lvalue(const Value& value);
 
+    [[nodiscard]] Value materialize(const Value& value);
+
     [[nodiscard]] llvm::Value*
     create_alloca(llvm::Type* type, llvm::Value* size = nullptr);
 
@@ -595,6 +597,8 @@ private:
 
     std::map<std::pair<Type*, bool>, std::unique_ptr<types::Pointer>>
         m_ptr_types;
+
+    std::map<llvm::Constant*, llvm::GlobalVariable*> m_constant_globals;
 
     std::map<std::pair<Type*, std::size_t>, std::unique_ptr<types::Array>>
         m_array_types;

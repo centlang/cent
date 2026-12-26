@@ -1513,6 +1513,12 @@ Value Codegen::generate(const ast::IndexExpr& expr) {
         return Value::poisoned();
     }
 
+    value = materialize(value);
+
+    if (!value.ok()) {
+        return Value::poisoned();
+    }
+
     if (!g_options.release) {
         auto* len_value = llvm::ConstantInt::get(m_size, array->size);
         create_out_of_bounds_check(index_val.value, len_value);
@@ -1600,6 +1606,12 @@ Value Codegen::generate(const ast::SliceExpr& expr) {
     };
 
     if (auto* type = dyn_cast<types::Array>(value.type)) {
+        value = materialize(value);
+
+        if (!value.ok()) {
+            return Value::poisoned();
+        }
+
         if (!high.ok()) {
             high = {
                 .type = m_primitive_types["usize"].get(),
@@ -1683,6 +1695,12 @@ Value Codegen::generate(const ast::SliceExpr& expr) {
 
     if (!type) {
         error(expr.value->offset, "slice expression of a non-slice type");
+        return Value::poisoned();
+    }
+
+    value = materialize(value);
+
+    if (!value.ok()) {
         return Value::poisoned();
     }
 
