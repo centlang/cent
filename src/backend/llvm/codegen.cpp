@@ -1041,6 +1041,12 @@ Value Codegen::inst_generic_fn(
             inst_type_param(type_params, type_args, param.type));
     }
 
+    if (function->has_params &&
+        (param_types.empty() || !is<types::Slice>(param_types.back()))) {
+        error(function->offset, "params parameter must be of slice type");
+        return Value::poisoned();
+    }
+
     std::vector<llvm::Constant*> default_args;
     default_args.reserve(function->default_args.size());
 
@@ -1862,17 +1868,45 @@ Value Codegen::create_call(
     auto args_size = arguments.size();
     auto default_args_size = type->default_args.size();
 
-    if (type->has_params) {
-        if (args_size < params_size - 1 - default_args_size) {
-            error(offset, "not enough arguments");
-            return Value::poisoned();
+    auto min_args = params_size - default_args_size;
+
+    if (type->has_params && min_args > 0) {
+        --min_args;
+    }
+
+    const bool exact_args =
+        !type->has_params && !type->variadic && min_args == params_size;
+
+    auto argument_suffix = [](std::size_t count) {
+        return count == 1 ? "" : "s";
+    };
+
+    if (args_size < min_args) {
+        if (exact_args) {
+            error(
+                offset, "expected {} argument{}, got {}", params_size,
+                argument_suffix(params_size), args_size);
+        } else {
+            error(
+                offset, "expected at least {} argument{}, got {}", min_args,
+                argument_suffix(min_args), args_size);
         }
-    } else if (!type->variadic) {
-        if (args_size < params_size - default_args_size ||
-            args_size > params_size) {
-            error(offset, "incorrect number of arguments");
-            return Value::poisoned();
+
+        return Value::poisoned();
+    }
+
+    if (!type->has_params && !type->variadic && args_size > params_size) {
+        if (exact_args) {
+            error(
+                offset, "expected {} argument{}, got {}", params_size,
+                argument_suffix(params_size), args_size);
+        } else {
+            error(
+                offset, "expected at most {} argument{}, got {}", params_size,
+                argument_suffix(params_size), args_size);
         }
+
+        return Value::poisoned();
     }
 
     std::vector<llvm::Value*> llvm_args;
@@ -1934,12 +1968,13 @@ Value Codegen::create_call(
 
     if (type->has_params) {
         if (args_size < params_size) {
-            for (std::size_t i = args_size; i < params_size - 1; ++i) {
-                auto* arg =
-                    type->default_args[default_args_size - params_size + 1 + i];
+            const auto missing = params_size - 1 - args_size;
+
+            for (std::size_t i = 0; i < missing; ++i) {
+                auto* arg = type->default_args[default_args_size - missing + i];
 
                 llvm_args.push_back(
-                    get_abi_const_arg(type->param_types[i], arg));
+                    get_abi_const_arg(type->param_types[args_size + i], arg));
             }
 
             auto* element =
@@ -1949,10 +1984,14 @@ Value Codegen::create_call(
             auto slice = create_empty_slice(element);
             llvm_args.push_back(get_abi_arg(slice));
         }
-    } else {
-        for (std::size_t i = args_size; i < params_size; ++i) {
-            auto* arg = type->default_args[default_args_size - params_size + i];
-            llvm_args.push_back(get_abi_const_arg(type->param_types[i], arg));
+    } else if (args_size < params_size) {
+        const auto missing = params_size - args_size;
+
+        for (std::size_t i = 0; i < missing; ++i) {
+            auto* arg = type->default_args[default_args_size - missing + i];
+
+            llvm_args.push_back(
+                get_abi_const_arg(type->param_types[args_size + i], arg));
         }
     }
 
@@ -1992,7 +2031,10 @@ Value Codegen::create_intrinsic_call(
     const std::vector<Type*>& types,
     const std::vector<OffsetValue<Value>>& arguments) {
     if (function->params.size() != arguments.size()) {
-        error(offset, "incorrect number of arguments");
+        error(
+            offset, "expected {} argument{}, got {}", function->params.size(),
+            function->params.size() == 1 ? "" : "s", arguments.size());
+
         return Value::poisoned();
     }
 
