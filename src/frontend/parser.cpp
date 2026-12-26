@@ -334,23 +334,26 @@ std::unique_ptr<ast::Expression> Parser::expect_prefix(bool is_condition) {
             return nullptr;
         }
 
-        while (true) {
-            if (auto value = expect_expr(false)) {
-                elements.push_back(std::move(value));
-            }
+        while (!match(RightBrace)) {
+            auto value = expect_expr(false);
 
-            if (match(Eof)) {
-                expected("`}`");
+            if (!value) {
                 return nullptr;
             }
 
-            if (match_next(RightBrace)) {
-                return std::make_unique<ast::ArrayLiteral>(
-                    offset, std::move(type), std::move(elements));
-            }
+            elements.push_back(std::move(value));
 
-            expect("`,`", Comma);
+            if (!match_next(Comma)) {
+                break;
+            }
         }
+
+        if (!expect("`}`", RightBrace)) {
+            return nullptr;
+        }
+
+        return std::make_unique<ast::ArrayLiteral>(
+            offset, std::move(type), std::move(elements));
     }
 
     auto token = expect(
