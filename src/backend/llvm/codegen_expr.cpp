@@ -659,6 +659,9 @@ Value Codegen::generate(const ast::TupleLiteral& expr) {
     std::vector<Value> values;
     values.reserve(expr.elements.size());
 
+    std::vector<Type*> types;
+    types.reserve(expr.elements.size());
+
     for (const auto& element : expr.elements) {
         auto value = element->codegen(*this);
 
@@ -666,28 +669,23 @@ Value Codegen::generate(const ast::TupleLiteral& expr) {
             return Value::poisoned();
         }
 
-        if (llvm::isa_and_nonnull<llvm::Constant>(value.value)) {
+        if (value.ptr_depth != 0 ||
+            !llvm::isa_and_nonnull<llvm::Constant>(value.value)) {
             is_const = false;
         }
 
         values.push_back(value);
-    }
-
-    std::vector<Type*> types;
-    std::vector<llvm::Type*> llvm_types;
-
-    types.reserve(expr.elements.size());
-    llvm_types.reserve(expr.elements.size());
-
-    for (auto& value : values) {
         types.push_back(value.type);
     }
 
-    for (auto& value : values) {
-        llvm_types.push_back(value.type->llvm_type);
+    auto* type = get_tuple_type(types);
+
+    if (!type->llvm_type) {
+        error(expr.offset, "cannot infer tuple type");
+        return Value::poisoned();
     }
 
-    auto* struct_type = llvm::StructType::create(llvm_types);
+    auto* struct_type = static_cast<llvm::StructType*>(type->llvm_type);
 
     if (is_const) {
         std::vector<llvm::Constant*> llvm_values;
@@ -698,11 +696,11 @@ Value Codegen::generate(const ast::TupleLiteral& expr) {
         }
 
         return Value{
-            .type = get_tuple_type(types),
+            .type = type,
             .value = llvm::ConstantStruct::get(struct_type, llvm_values)};
     }
 
-    auto* variable = create_alloca_or_error(expr.offset, struct_type);
+    auto* variable = create_alloca_or_error(expr.offset, type);
 
     if (!variable) {
         return Value::poisoned();
@@ -716,10 +714,7 @@ Value Codegen::generate(const ast::TupleLiteral& expr) {
     }
 
     return Value{
-        .type = get_tuple_type(types),
-        .value = variable,
-        .ptr_depth = 1,
-        .memcpy = true};
+        .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
 }
 
 Value Codegen::generate(const ast::Identifier& expr) {
