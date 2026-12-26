@@ -2138,6 +2138,8 @@ Value Codegen::materialize(const Value& value) {
 
             global->setAlignment(
                 m_module->getDataLayout().getPreferredAlign(global));
+
+            global->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
         }
 
         return {
