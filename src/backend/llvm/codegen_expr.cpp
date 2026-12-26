@@ -1366,10 +1366,9 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
 
     if (auto* array = dyn_cast<types::Array>(base_type)) {
         if (expr.member.value == "ptr") {
-            if (parent.ptr_depth == 0) {
-                error(
-                    expr.member.offset, "cannot get pointer to constant data");
+            parent = materialize(parent);
 
+            if (!parent.ok()) {
                 return Value::poisoned();
             }
 
