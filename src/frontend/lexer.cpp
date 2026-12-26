@@ -12,6 +12,8 @@ namespace cent::frontend {
 void Lexer::next_token() {
     using enum Token::Type;
 
+    bool after_dot = m_token.type == Dot;
+
     skip_whitespaces();
 
     auto single_char = [&](Token::Type type) {
@@ -25,7 +27,7 @@ void Lexer::next_token() {
     }
 
     if (std::isdigit(static_cast<unsigned char>(peek()))) {
-        number();
+        number(after_dot);
         return;
     }
 
@@ -420,7 +422,7 @@ void Lexer::escape_seq() {
     get();
 }
 
-void Lexer::number() {
+void Lexer::number(bool after_dot) {
     m_token = {
         .type = Token::Type::IntLiteral, .value = {}, .offset = m_offset};
 
@@ -487,7 +489,7 @@ void Lexer::number() {
         return;
     }
 
-    if (peek() != '.') {
+    if (after_dot || peek() != '.') {
         return;
     }
 

@@ -39,7 +39,8 @@ private:
         }
     }
 
-    void number();
+    void number(bool after_dot);
+
     void string();
     void ident();
 
@@ -97,7 +98,7 @@ private:
     std::string m_filename;
 
     std::size_t m_offset{0};
-    Token m_token;
+    Token m_token{.type = Token::Type::Eof};
 
     bool m_had_error{false};
 };
