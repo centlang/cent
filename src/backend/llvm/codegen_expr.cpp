@@ -1881,6 +1881,13 @@ Value Codegen::generate_bin_logical_expr(
             return Value::poisoned();
         }
 
+        auto* rhs_pred = m_builder.GetInsertBlock();
+
+        if (rhs_pred->getTerminator()) {
+            m_builder.SetInsertPoint(end);
+            return Value{.type = optional->type, .value = optional_value};
+        }
+
         m_builder.CreateBr(end);
 
         m_builder.SetInsertPoint(end);
@@ -1888,7 +1895,7 @@ Value Codegen::generate_bin_logical_expr(
         auto* phi = m_builder.CreatePHI(optional->type->llvm_type, 2);
 
         phi->addIncoming(optional_value, bool_true);
-        phi->addIncoming(value_y.value, bool_false);
+        phi->addIncoming(value_y.value, rhs_pred);
 
         return Value{.type = optional->type, .value = phi};
     }
