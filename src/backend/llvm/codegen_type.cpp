@@ -262,12 +262,14 @@ types::Function* Codegen::generate_fn_type(const ast::FnProto& proto) {
             return nullptr;
         }
 
-        if (!llvm::isa<llvm::Constant>(val.value)) {
+        auto* constant = get_constant(val);
+
+        if (!constant) {
             error(parameter.value->offset, "not a constant");
             return nullptr;
         }
 
-        default_args.push_back(static_cast<llvm::Constant*>(val.value));
+        default_args.push_back(constant);
     }
 
     return get_fn_type(

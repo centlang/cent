@@ -533,6 +533,8 @@ private:
 
     [[nodiscard]] static Type* unwrap_aliases(Type* type);
 
+    [[nodiscard]] static llvm::Constant* get_constant(const Value& value);
+
     template <typename... Args>
     [[nodiscard]] static std::string
     prefix_join(std::string first, const Args&... args) {

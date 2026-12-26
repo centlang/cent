@@ -515,7 +515,7 @@ Value Codegen::generate(const ast::StructLiteral& expr) {
             return Value::poisoned();
         }
 
-        if (!llvm::isa<llvm::Constant>(val.value)) {
+        if (!get_constant(val)) {
             is_const = false;
         }
 
@@ -535,7 +535,7 @@ Value Codegen::generate(const ast::StructLiteral& expr) {
                 return Value::poisoned();
             }
 
-            llvm_values[*index] = static_cast<llvm::Constant*>(values[i].value);
+            llvm_values[*index] = get_constant(values[i]);
         }
 
         if (struct_type->has_tail) {
@@ -610,7 +610,7 @@ Value Codegen::generate(const ast::ArrayLiteral& expr) {
             return Value::poisoned();
         }
 
-        if (!llvm::isa<llvm::Constant>(val.value)) {
+        if (!get_constant(val)) {
             is_const = false;
         }
 
@@ -622,7 +622,7 @@ Value Codegen::generate(const ast::ArrayLiteral& expr) {
         llvm_values.reserve(expr.elements.size());
 
         for (auto& value : values) {
-            llvm_values.push_back(static_cast<llvm::Constant*>(value.value));
+            llvm_values.push_back(get_constant(value));
         }
 
         return Value{
@@ -667,8 +667,7 @@ Value Codegen::generate(const ast::TupleLiteral& expr) {
             return Value::poisoned();
         }
 
-        if (value.ptr_depth != 0 ||
-            !llvm::isa_and_nonnull<llvm::Constant>(value.value)) {
+        if (!get_constant(value)) {
             is_const = false;
         }
 
@@ -690,7 +689,7 @@ Value Codegen::generate(const ast::TupleLiteral& expr) {
         llvm_values.reserve(expr.elements.size());
 
         for (auto& value : values) {
-            llvm_values.push_back(static_cast<llvm::Constant*>(value.value));
+            llvm_values.push_back(get_constant(value));
         }
 
         return Value{

@@ -633,7 +633,7 @@ Value Codegen::generate(const ast::VarDecl& decl) {
                 return Value::poisoned();
             }
 
-            constant = llvm::dyn_cast<llvm::Constant>(value.value);
+            constant = get_constant(value);
 
             if (!constant) {
                 error(decl.value->offset, "not a constant");

@@ -1067,12 +1067,14 @@ Value Codegen::inst_generic_fn(
             return Value::poisoned();
         }
 
-        if (!llvm::isa<llvm::Constant>(val.value)) {
+        auto* constant = get_constant(val);
+
+        if (!constant) {
             error(arg->offset, "not a constant");
             return Value::poisoned();
         }
 
-        default_args.push_back(static_cast<llvm::Constant*>(val.value));
+        default_args.push_back(constant);
     }
 
     auto name = prefix_join(
@@ -1643,7 +1645,7 @@ Value Codegen::cast(Type* type, const Value& value, bool implicit) {
                 .memcpy = value.memcpy};
         }
 
-        if (auto* val = llvm::dyn_cast<llvm::Constant>(value.value)) {
+        if (auto* val = get_constant(value)) {
             return {
                 .type = type,
                 .value = llvm::ConstantStruct::get(
@@ -2128,7 +2130,7 @@ Value Codegen::materialize(const Value& value) {
         return value;
     }
 
-    if (auto* constant = llvm::dyn_cast<llvm::Constant>(value.value)) {
+    if (auto* constant = get_constant(value)) {
         auto& global = m_constant_globals[constant];
 
         if (!global) {
@@ -2951,6 +2953,14 @@ Codegen::get_generic_method(Type* type, std::string_view name) {
     }
 
     return {.function = nullptr, .parent_args = {}};
+}
+
+llvm::Constant* Codegen::get_constant(const Value& value) {
+    if (value.ptr_depth != 0) {
+        return nullptr;
+    }
+
+    return llvm::dyn_cast_or_null<llvm::Constant>(value.value);
 }
 
 } // namespace cent::backend
