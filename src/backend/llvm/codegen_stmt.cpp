@@ -421,7 +421,9 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
     m_loop_continue = llvm::BasicBlock::Create(m_context, "", function);
     m_loop_end = llvm::BasicBlock::Create(m_context, "", function);
 
-    if (auto* type = dyn_cast<types::Slice>(value.type)) {
+    auto* value_type = unwrap_type(value.type);
+
+    if (auto* type = dyn_cast<types::Slice>(value_type)) {
         if (stmt.is_mutable && !type->is_mutable) {
             error(stmt.value->offset, "slice is not mutable");
             return Value::poisoned();
@@ -485,7 +487,7 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
         return Value::poisoned();
     }
 
-    if (auto* type = dyn_cast<types::Array>(value.type)) {
+    if (auto* type = dyn_cast<types::Array>(value_type)) {
         if (stmt.is_mutable && !value.is_mutable) {
             error(stmt.value->offset, "array is not mutable");
             return Value::poisoned();
@@ -552,7 +554,7 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
         return Value::poisoned();
     }
 
-    if (auto* type = dyn_cast<types::VarLenArray>(value.type)) {
+    if (auto* type = dyn_cast<types::VarLenArray>(value_type)) {
         if (stmt.is_mutable && !value.is_mutable) {
             error(stmt.value->offset, "array is not mutable");
             return Value::poisoned();
@@ -612,7 +614,7 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
         return Value::poisoned();
     }
 
-    auto* type = dyn_cast<types::Range>(value.type);
+    auto* type = dyn_cast<types::Range>(value_type);
 
     if (!type) {
         error(stmt.value->offset, "not iterable");

@@ -1322,7 +1322,9 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
         return iterator->second;
     };
 
-    if (auto* tuple = dyn_cast<types::Tuple>(parent.type)) {
+    auto* base_type = unwrap_type(parent.type);
+
+    if (auto* tuple = dyn_cast<types::Tuple>(base_type)) {
         if (expr.member.type != frontend::Token::Type::IntLiteral) {
             no_such_member();
             return Value::poisoned();
@@ -1348,7 +1350,7 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
 
     parent = load_lvalue(parent);
 
-    if (auto* slice = dyn_cast<types::Slice>(parent.type)) {
+    if (auto* slice = dyn_cast<types::Slice>(base_type)) {
         if (expr.member.value == "ptr") {
             return get_struct_member(
                 get_ptr_type(slice->type, slice->is_mutable), parent,
@@ -1364,7 +1366,7 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
             m_primitive_types["usize"].get(), parent, slice_member_len);
     }
 
-    if (auto* array = dyn_cast<types::Array>(parent.type)) {
+    if (auto* array = dyn_cast<types::Array>(base_type)) {
         if (expr.member.value == "ptr") {
             if (parent.ptr_depth == 0) {
                 error(
@@ -1393,7 +1395,7 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
             .value = llvm::ConstantInt::get(usize->llvm_type, array->size)};
     }
 
-    if (auto* array = dyn_cast<types::VarLenArray>(parent.type)) {
+    if (auto* array = dyn_cast<types::VarLenArray>(base_type)) {
         if (expr.member.value == "ptr") {
             return Value{
                 .type = get_ptr_type(array->type, parent.is_mutable),
@@ -1411,16 +1413,18 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
         return Value{.type = usize, .value = array->size};
     }
 
-    if (auto* pointer = dyn_cast<types::Pointer>(parent.type)) {
+    if (auto* pointer = dyn_cast<types::Pointer>(base_type)) {
         parent = {
             .type = pointer->type,
             .value = load_rvalue(parent).value,
             .ptr_depth = 1,
             .is_mutable = pointer->is_mutable,
             .memcpy = true};
+
+        base_type = parent.type;
     }
 
-    if (auto* union_type = dyn_cast<types::Union>(parent.type)) {
+    if (auto* union_type = dyn_cast<types::Union>(base_type)) {
         auto index =
             get_member(static_cast<llvm::StructType*>(union_type->llvm_type));
 
@@ -1432,7 +1436,7 @@ Value Codegen::generate(const ast::MemberExpr& expr) {
             union_type->fields[*index], parent, union_member_value);
     }
 
-    auto* struct_type = dyn_cast<types::Struct>(parent.type);
+    auto* struct_type = dyn_cast<types::Struct>(base_type);
 
     if (!struct_type) {
         not_a_struct();
@@ -1474,7 +1478,9 @@ Value Codegen::generate(const ast::IndexExpr& expr) {
         return Value::poisoned();
     }
 
-    if (auto* slice = dyn_cast<types::Slice>(value.type)) {
+    auto* value_type = unwrap_type(value.type);
+
+    if (auto* slice = dyn_cast<types::Slice>(value_type)) {
         if (!g_options.release) {
             auto* len_value =
                 load_struct_member(m_size, value, slice_member_len);
@@ -1493,7 +1499,7 @@ Value Codegen::generate(const ast::IndexExpr& expr) {
             .is_mutable = slice->is_mutable};
     }
 
-    if (auto* array = dyn_cast<types::VarLenArray>(value.type)) {
+    if (auto* array = dyn_cast<types::VarLenArray>(value_type)) {
         if (!g_options.release) {
             create_out_of_bounds_check(index_val.value, array->size);
         }
@@ -1506,7 +1512,7 @@ Value Codegen::generate(const ast::IndexExpr& expr) {
             .is_mutable = value.is_mutable};
     }
 
-    auto* array = dyn_cast<types::Array>(value.type);
+    auto* array = dyn_cast<types::Array>(value_type);
 
     if (!array) {
         error(expr.value->offset, "index access of a non-array type");
@@ -1605,7 +1611,9 @@ Value Codegen::generate(const ast::SliceExpr& expr) {
         }
     };
 
-    if (auto* type = dyn_cast<types::Array>(value.type)) {
+    auto* value_type = unwrap_type(value.type);
+
+    if (auto* type = dyn_cast<types::Array>(value_type)) {
         value = materialize(value);
 
         if (!value.ok()) {
@@ -1652,7 +1660,7 @@ Value Codegen::generate(const ast::SliceExpr& expr) {
             .memcpy = true};
     }
 
-    if (auto* type = dyn_cast<types::VarLenArray>(value.type)) {
+    if (auto* type = dyn_cast<types::VarLenArray>(value_type)) {
         if (!high.ok()) {
             high = {
                 .type = m_primitive_types["usize"].get(), .value = type->size};
@@ -1691,7 +1699,7 @@ Value Codegen::generate(const ast::SliceExpr& expr) {
             .memcpy = true};
     }
 
-    auto* type = dyn_cast<types::Slice>(value.type);
+    auto* type = dyn_cast<types::Slice>(value_type);
 
     if (!type) {
         error(expr.value->offset, "slice expression of a non-slice type");
