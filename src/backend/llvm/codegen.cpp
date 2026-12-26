@@ -2186,7 +2186,7 @@ llvm::Value* Codegen::create_alloca_or_error(std::size_t offset, Type* type) {
 }
 
 llvm::Value* Codegen::get_optional_bool(const Value& value) {
-    auto* optional = static_cast<types::Optional*>(value.type);
+    auto* optional = static_cast<types::Optional*>(unwrap_aliases(value.type));
 
     if (is<types::Pointer>(optional->type)) {
         auto* null = llvm::Constant::getNullValue(optional->type->llvm_type);
@@ -2219,7 +2219,7 @@ llvm::Value* Codegen::from_condition(llvm::Value* value) {
 }
 
 llvm::Value* Codegen::get_optional_value(const Value& value) {
-    auto* optional = static_cast<types::Optional*>(value.type);
+    auto* optional = static_cast<types::Optional*>(unwrap_aliases(value.type));
 
     if (is<types::Pointer>(optional->type)) {
         return load_rvalue(value).value;

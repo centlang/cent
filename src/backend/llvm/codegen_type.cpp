@@ -557,4 +557,12 @@ Type* Codegen::unwrap_type(Type* type, bool ignore_distinct) {
     return type;
 }
 
+Type* Codegen::unwrap_aliases(Type* type) {
+    while (auto* alias = dyn_cast<types::Alias>(type)) {
+        type = alias->type;
+    }
+
+    return type;
+}
+
 } // namespace cent::backend

@@ -529,6 +529,8 @@ private:
     [[nodiscard]] static GenericMethod
     get_generic_method(Type* type, std::string_view name);
 
+    [[nodiscard]] static Type* unwrap_aliases(Type* type);
+
     template <typename... Args>
     [[nodiscard]] static std::string
     prefix_join(std::string first, const Args&... args) {
