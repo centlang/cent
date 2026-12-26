@@ -860,6 +860,8 @@ void Parser::parse_decl(
         expect("`;`", Token::Type::Semicolon);
         return;
     default:
+        error("expected declaration");
+        next();
         break;
     }
 }
