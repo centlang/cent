@@ -467,7 +467,7 @@ void Lexer::number(bool after_dot) {
     auto exponent = [&] {
         m_token.value += get();
 
-        if (!eof() && peek() == '-') {
+        if (!eof() && (peek() == '-' || peek() == '+')) {
             m_token.value += get();
         }
 
