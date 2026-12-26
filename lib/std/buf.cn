@@ -34,6 +34,7 @@ for(<T>) Vector {
             ?? core::panic("allocation failed");
 
         self.data = self.data[:len];
+        self._cap = cap;
     }
 
     pub fn push(self: *mut Self, value: T) {
