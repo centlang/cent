@@ -291,7 +291,7 @@ std::optional<ast::FnProto> Parser::parse_fn_proto() {
     if (match(Mut, Identifier, Ellipsis, Params)) {
         parse_param();
 
-        while (!variadic && match_next(Comma)) {
+        while (match_next(Comma)) {
             parse_param();
         }
     }
