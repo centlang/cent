@@ -52,7 +52,8 @@ void Lexer::next_token() {
     };
 
     auto twice_or_with_equal = [&](Token::Type single, Token::Type twice,
-                                   Token::Type with_eq) {
+                                   Token::Type with_eq,
+                                   Token::Type both = Eof) {
         m_token.offset = m_offset;
         m_token.value = {};
 
@@ -70,14 +71,20 @@ void Lexer::next_token() {
             return;
         }
 
-        if (peek() == oper) {
-            get();
-
-            m_token.type = twice;
+        if (peek() != oper) {
+            m_token.type = single;
             return;
         }
 
-        m_token.type = single;
+        get();
+
+        if (!eof() && both != Eof && peek() == '=') {
+            get();
+            m_token.type = both;
+            return;
+        }
+
+        m_token.type = twice;
     };
 
     auto with_equal = [&](Token::Type oper, Token::Type with_eq) {
@@ -301,10 +308,11 @@ void Lexer::next_token() {
         with_equal(Bang, BangEqual);
         break;
     case '>':
-        twice_or_with_equal(Greater, GreaterGreater, GreaterEqual);
+        twice_or_with_equal(
+            Greater, GreaterGreater, GreaterEqual, GreaterGreaterEqual);
         break;
     case '<':
-        twice_or_with_equal(Less, LessLess, LessEqual);
+        twice_or_with_equal(Less, LessLess, LessEqual, LessLessEqual);
         break;
     case '&':
         twice_or_with_equal(And, AndAnd, AndEqual);

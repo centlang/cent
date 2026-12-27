@@ -69,6 +69,9 @@ struct Token {
         LessLess,
         GreaterGreater,
 
+        LessLessEqual,
+        GreaterGreaterEqual,
+
         Eof,
 
         IntLiteral,

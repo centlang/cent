@@ -116,7 +116,8 @@ std::unique_ptr<ast::Statement> Parser::expect_stmt() {
 
         if (!match(
                 Equal, PlusEqual, MinusEqual, StarEqual, SlashEqual,
-                PercentEqual, AndEqual, OrEqual, XorEqual)) {
+                PercentEqual, AndEqual, OrEqual, XorEqual, LessLessEqual,
+                GreaterGreaterEqual)) {
             expect_semicolon();
             return value;
         }

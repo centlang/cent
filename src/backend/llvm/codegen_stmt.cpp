@@ -55,6 +55,10 @@ Value Codegen::generate([[maybe_unused]] const ast::Assignment& stmt) {
             return Or;
         case XorEqual:
             return Xor;
+        case LessLessEqual:
+            return LessLess;
+        case GreaterGreaterEqual:
+            return GreaterGreater;
         default:
             return Eof;
         }
