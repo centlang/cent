@@ -253,6 +253,30 @@ Value Codegen::generate(const ast::Union& decl) {
         return Value::poisoned();
     }
 
+    auto create_tag = [&]() {
+        auto* underlying = m_primitive_types["i32"].get();
+
+        m_named_types.push_back(
+            std::make_unique<types::Enum>(
+                underlying->llvm_type,
+                prefix_join(m_current_scope_prefix, decl.name.value + "(tag)"),
+                underlying));
+
+        auto* tag_type = static_cast<types::Enum*>(m_named_types.back().get());
+
+        for (std::size_t i = 0; i < decl.fields.size(); ++i) {
+            m_current_scope->scopes[decl.name.value]
+                .names[decl.fields[i].name.value] = {
+                .element =
+                    {.type = tag_type,
+                     .value = llvm::ConstantInt::get(underlying->llvm_type, i)},
+                .is_public = decl.is_public,
+                .unit = m_current_unit};
+        }
+
+        return tag_type;
+    };
+
     if (!decl.type_params.empty()) {
         GenericUnion result;
         auto current_scope_types = m_current_scope->types;
@@ -290,30 +314,7 @@ Value Codegen::generate(const ast::Union& decl) {
         if (untagged) {
             result.tag_type = nullptr;
         } else {
-            auto* underlying = m_primitive_types["i32"].get();
-
-            m_named_types.push_back(
-                std::make_unique<types::Enum>(
-                    underlying->llvm_type,
-                    prefix_join(
-                        m_current_scope_prefix, decl.name.value + "(tag)"),
-                    underlying));
-
-            auto* tag_type =
-                static_cast<types::Enum*>(m_named_types.back().get());
-
-            for (std::size_t i = 0; i < decl.fields.size(); ++i) {
-                m_current_scope->scopes[decl.name.value]
-                    .names[decl.fields[i].name.value] = {
-                    .element =
-                        {.type = tag_type,
-                         .value =
-                             llvm::ConstantInt::get(underlying->llvm_type, i)},
-                    .is_public = decl.is_public,
-                    .unit = m_current_unit};
-            }
-
-            result.tag_type = tag_type;
+            result.tag_type = create_tag();
         }
 
         m_generic_union_pool.push_back(
@@ -377,27 +378,8 @@ Value Codegen::generate(const ast::Union& decl) {
         return Value::poisoned();
     }
 
-    auto* underlying = m_primitive_types["i32"].get();
-
-    m_named_types.push_back(
-        std::make_unique<types::Enum>(
-            underlying->llvm_type,
-            prefix_join(m_current_scope_prefix, decl.name.value + "(tag)"),
-            underlying));
-
-    auto* tag_type = static_cast<types::Enum*>(m_named_types.back().get());
-
-    for (std::size_t i = 0; i < decl.fields.size(); ++i) {
-        m_current_scope->scopes[decl.name.value]
-            .names[decl.fields[i].name.value] = {
-            .element =
-                {.type = tag_type,
-                 .value = llvm::ConstantInt::get(underlying->llvm_type, i)},
-            .is_public = decl.is_public,
-            .unit = m_current_unit};
-    }
-
-    struct_type->setBody({max_type, underlying->llvm_type});
+    auto* tag_type = create_tag();
+    struct_type->setBody({max_type, tag_type->llvm_type});
 
     m_named_types.push_back(
         std::make_unique<types::Union>(
