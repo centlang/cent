@@ -789,23 +789,7 @@ void Parser::parse_decl(
         parse_attrs(attrs);
 
         if (match_next(LeftBrace)) {
-            while (true) {
-                if (match(Token::Type::Eof)) {
-                    expected("`}`");
-                    return;
-                }
-
-                if (match_next(Token::Type::RightBrace)) {
-                    return;
-                }
-
-                if (match_next(Token::Type::Semicolon)) {
-                    continue;
-                }
-
-                parse_decl(stmts, attrs);
-            }
-
+            parse_attr_group([&] { parse_decl(stmts, attrs); });
             return;
         }
     }
@@ -873,23 +857,7 @@ void Parser::parse_toplevel(
         parse_attrs(attrs);
 
         if (match_next(LeftBrace)) {
-            while (true) {
-                if (match(Token::Type::Eof)) {
-                    expected("`}`");
-                    return;
-                }
-
-                if (match_next(Token::Type::RightBrace)) {
-                    return;
-                }
-
-                if (match_next(Token::Type::Semicolon)) {
-                    continue;
-                }
-
-                parse_toplevel(module, attrs);
-            }
-
+            parse_attr_group([&] { parse_toplevel(module, attrs); });
             return;
         }
     }

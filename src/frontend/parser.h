@@ -116,6 +116,25 @@ private:
 
     void parse_attrs(std::vector<ast::Attribute>& attrs);
 
+    template <typename ParseFn> void parse_attr_group(ParseFn parse_fn) {
+        while (true) {
+            if (match(Token::Type::Eof)) {
+                expected("`}`");
+                return;
+            }
+
+            if (match_next(Token::Type::RightBrace)) {
+                return;
+            }
+
+            if (match_next(Token::Type::Semicolon)) {
+                continue;
+            }
+
+            parse_fn();
+        }
+    }
+
     [[nodiscard]] std::vector<std::unique_ptr<ast::Expression>> parse_args();
 
     [[nodiscard]] std::vector<ast::StructLiteral::Field> parse_field_values();
