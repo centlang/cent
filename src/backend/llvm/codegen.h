@@ -219,6 +219,19 @@ private:
     [[nodiscard]] Value primitive_cast_constant(
         Type* type, const Value& value, bool implicit = true);
 
+    [[nodiscard]] Value cast_to_optional(
+        Type* type, types::Optional* optional, const Value& value,
+        bool implicit);
+
+    [[nodiscard]] Value cast_to_result(
+        Type* type, types::Result* result, const Value& value, bool implicit);
+
+    [[nodiscard]] Value cast_to_slice(
+        Type* type, types::Slice* slice, const Value& value, bool implicit);
+
+    [[nodiscard]] Value
+    cast_to_union(Type* type, types::Union* union_type, const Value& value);
+
     [[nodiscard]] Value
     cast(Type* type, const Value& value, bool implicit = true);
 

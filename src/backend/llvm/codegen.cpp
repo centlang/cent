@@ -1574,6 +1574,263 @@ std::int8_t Codegen::cast_score(Type* base_type, const Value& value) {
     return Invalid;
 }
 
+Value Codegen::cast_to_optional(
+    Type* type, types::Optional* optional, const Value& value, bool implicit) {
+    auto* base_value_type = unwrap_type(value.type, !implicit);
+    auto* contained = unwrap_type(optional->type, !implicit);
+
+    if (is<types::Null>(base_value_type)) {
+        return {
+            .type = type,
+            .value = llvm::Constant::getNullValue(optional->llvm_type)};
+    }
+
+    if (contained != base_value_type) {
+        auto* value_optional = dyn_cast<types::Optional>(base_value_type);
+
+        if (!value_optional) {
+            return Value::poisoned();
+        }
+
+        auto* value_ptr = dyn_cast<types::Pointer>(
+            unwrap_type(value_optional->type, !implicit));
+
+        auto* type_ptr = dyn_cast<types::Pointer>(contained);
+
+        if (!value_ptr || !type_ptr) {
+            return Value::poisoned();
+        }
+
+        if (implicit && ((!value_ptr->is_mutable && type_ptr->is_mutable) ||
+                         unwrap_type(value_ptr->type, !implicit) !=
+                             unwrap_type(type_ptr->type, !implicit))) {
+            return Value::poisoned();
+        }
+
+        return {
+            .type = type,
+            .value = value.value,
+            .ptr_depth = value.ptr_depth,
+            .memcpy = value.memcpy};
+    }
+
+    if (is<types::Pointer>(contained)) {
+        return {
+            .type = type,
+            .value = is<types::Null>(base_value_type)
+                         ? llvm::Constant::getNullValue(optional->llvm_type)
+                         : value.value,
+            .ptr_depth = value.ptr_depth,
+            .memcpy = value.memcpy};
+    }
+
+    if (auto* val = get_constant(value)) {
+        return {
+            .type = type,
+            .value = llvm::ConstantStruct::get(
+                static_cast<llvm::StructType*>(optional->llvm_type),
+                {val, llvm::ConstantInt::get(
+                          m_primitive_types["bool"]->llvm_type, true)})};
+    }
+
+    auto* variable = create_alloca(optional);
+
+    if (!variable) {
+        return Value::poisoned();
+    }
+
+    auto* bool_ptr = m_builder.CreateStructGEP(
+        optional->llvm_type, variable, optional_member_bool);
+
+    auto* value_ptr = m_builder.CreateStructGEP(
+        optional->llvm_type, variable, optional_member_value);
+
+    create_store(value, value_ptr);
+
+    m_builder.CreateStore(
+        llvm::ConstantInt::get(m_primitive_types["bool"]->llvm_type, true),
+        bool_ptr);
+
+    return {.type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+}
+
+Value Codegen::cast_to_result(
+    Type* type, types::Result* result, const Value& value, bool implicit) {
+    auto* base_value_type = unwrap_type(value.type, !implicit);
+
+    auto* success = unwrap_type(result->success, !implicit);
+    auto* error = unwrap_type(result->error, !implicit);
+
+    if (success == error ||
+        (success != base_value_type && error != base_value_type)) {
+        return Value::poisoned();
+    }
+
+    auto* variable = create_alloca(result);
+
+    if (!variable) {
+        return Value::poisoned();
+    }
+
+    auto* value_ptr = m_builder.CreateStructGEP(
+        result->llvm_type, variable, union_member_value);
+
+    auto* tag_ptr = m_builder.CreateStructGEP(
+        result->llvm_type, variable, union_member_tag);
+
+    create_store(value, value_ptr);
+
+    m_builder.CreateStore(
+        llvm::ConstantInt::get(
+            m_primitive_types["bool"]->llvm_type,
+            error == base_value_type ? 1 : 0),
+        tag_ptr);
+
+    return {.type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+}
+
+Value Codegen::cast_to_slice(
+    Type* type, types::Slice* slice, const Value& value, bool implicit) {
+    auto* base_value_type = unwrap_type(value.type, !implicit);
+    auto* contained = unwrap_type(slice->type, !implicit);
+
+    if (auto* slice_value = dyn_cast<types::Slice>(base_value_type)) {
+        if (contained != unwrap_type(slice_value->type, !implicit) ||
+            (slice->is_mutable && !slice_value->is_mutable)) {
+            return Value::poisoned();
+        }
+
+        return {
+            .type = type,
+            .value = value.value,
+            .ptr_depth = value.ptr_depth,
+            .memcpy = value.memcpy};
+    }
+
+    if (auto* array = dyn_cast<types::VarLenArray>(base_value_type)) {
+        if (contained != unwrap_type(array->type, !implicit)) {
+            return Value::poisoned();
+        }
+
+        if (slice->is_mutable && !value.is_mutable) {
+            return Value::poisoned();
+        }
+
+        auto* variable = create_alloca(slice);
+
+        if (!variable) {
+            return Value::poisoned();
+        }
+
+        auto* ptr_member = m_builder.CreateStructGEP(
+            slice->llvm_type, variable, slice_member_ptr);
+
+        auto* len_member = m_builder.CreateStructGEP(
+            slice->llvm_type, variable, slice_member_len);
+
+        m_builder.CreateStore(load_lvalue(value).value, ptr_member);
+        m_builder.CreateStore(array->size, len_member);
+
+        return {
+            .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+    }
+
+    const auto* array_type = dyn_cast<types::Array>(base_value_type);
+
+    if (!array_type) {
+        return Value::poisoned();
+    }
+
+    if (contained != unwrap_type(array_type->type, !implicit)) {
+        return Value::poisoned();
+    }
+
+    if (slice->is_mutable && !value.is_mutable) {
+        return Value::poisoned();
+    }
+
+    auto array_value = materialize(value);
+
+    if (!array_value.ok()) {
+        return Value::poisoned();
+    }
+
+    auto* variable = create_alloca(slice);
+
+    if (!variable) {
+        return Value::poisoned();
+    }
+
+    auto* ptr_member =
+        m_builder.CreateStructGEP(slice->llvm_type, variable, slice_member_ptr);
+
+    auto* len_member =
+        m_builder.CreateStructGEP(slice->llvm_type, variable, slice_member_len);
+
+    auto* ptr_value = m_builder.CreateGEP(
+        contained->llvm_type, load_lvalue(array_value).value,
+        llvm::ConstantInt::get(m_size, 0));
+
+    m_builder.CreateStore(ptr_value, ptr_member);
+
+    m_builder.CreateStore(
+        llvm::ConstantInt::get(m_size, array_type->size), len_member);
+
+    return {.type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+}
+
+Value Codegen::cast_to_union(
+    Type* type, types::Union* union_type, const Value& value) {
+    if (!union_type->implicit) {
+        return Value::poisoned();
+    }
+
+    std::size_t best_index = 0;
+    std::int8_t best_score = -1;
+
+    bool ambiguous = false;
+
+    for (std::size_t i = 0; i < union_type->fields.size(); ++i) {
+        auto* field_type = unwrap_type(union_type->fields[i]);
+        auto score = cast_score(field_type, value);
+
+        if (score > best_score) {
+            best_index = i;
+            best_score = score;
+            ambiguous = false;
+        } else if (score == best_score) {
+            ambiguous = true;
+        }
+    }
+
+    if (ambiguous || best_score < 0) {
+        return Value::poisoned();
+    }
+
+    auto result = cast(union_type->fields[best_index], value);
+    auto* variable = create_alloca(type);
+
+    if (!variable) {
+        return Value::poisoned();
+    }
+
+    auto* value_ptr = m_builder.CreateStructGEP(
+        type->llvm_type, variable, union_member_value);
+
+    create_store(result, value_ptr);
+
+    if (union_type->tag_type) {
+        auto* tag_ptr = m_builder.CreateStructGEP(
+            type->llvm_type, variable, union_member_tag);
+
+        m_builder.CreateStore(
+            llvm::ConstantInt::get(union_type->tag_type->llvm_type, best_index),
+            tag_ptr);
+    }
+
+    return {.type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+}
+
 Value Codegen::cast(Type* type, const Value& value, bool implicit) {
     auto* base_type = unwrap_type(type, !implicit);
     auto* base_value_type = unwrap_type(value.type, !implicit);
@@ -1602,263 +1859,20 @@ Value Codegen::cast(Type* type, const Value& value, bool implicit) {
         return Value::poisoned();
     }
 
-    if (const auto* optional = dyn_cast<types::Optional>(base_type)) {
-        auto* opt_contained_type = unwrap_type(optional->type, !implicit);
-
-        if (is<types::Null>(base_value_type)) {
-            return {
-                .type = type,
-                .value = llvm::Constant::getNullValue(base_type->llvm_type)};
-        }
-
-        if (opt_contained_type != base_value_type) {
-            auto* value_optional = dyn_cast<types::Optional>(base_value_type);
-
-            if (!value_optional) {
-                return Value::poisoned();
-            }
-
-            auto* value_ptr = dyn_cast<types::Pointer>(
-                unwrap_type(value_optional->type, !implicit));
-
-            auto* type_ptr = dyn_cast<types::Pointer>(opt_contained_type);
-
-            if (!value_ptr || !type_ptr) {
-                return Value::poisoned();
-            }
-
-            if (implicit && ((!value_ptr->is_mutable && type_ptr->is_mutable) ||
-                             unwrap_type(value_ptr->type, !implicit) !=
-                                 unwrap_type(type_ptr->type, !implicit))) {
-                return Value::poisoned();
-            }
-
-            return {
-                .type = type,
-                .value = value.value,
-                .ptr_depth = value.ptr_depth,
-                .memcpy = value.memcpy};
-        }
-
-        if (is<types::Pointer>(opt_contained_type)) {
-            return {
-                .type = type,
-                .value =
-                    is<types::Null>(base_value_type)
-                        ? llvm::Constant::getNullValue(base_type->llvm_type)
-                        : value.value,
-                .ptr_depth = value.ptr_depth,
-                .memcpy = value.memcpy};
-        }
-
-        if (auto* val = get_constant(value)) {
-            return {
-                .type = type,
-                .value = llvm::ConstantStruct::get(
-                    static_cast<llvm::StructType*>(base_type->llvm_type),
-                    {val, llvm::ConstantInt::get(
-                              m_primitive_types["bool"]->llvm_type, true)})};
-        }
-
-        auto* variable = create_alloca(base_type);
-
-        if (!variable) {
-            return Value::poisoned();
-        }
-
-        auto* bool_ptr = m_builder.CreateStructGEP(
-            base_type->llvm_type, variable, optional_member_bool);
-
-        auto* value_ptr = m_builder.CreateStructGEP(
-            base_type->llvm_type, variable, optional_member_value);
-
-        create_store(value, value_ptr);
-
-        m_builder.CreateStore(
-            llvm::ConstantInt::get(m_primitive_types["bool"]->llvm_type, true),
-            bool_ptr);
-
-        return {
-            .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+    if (auto* optional = dyn_cast<types::Optional>(base_type)) {
+        return cast_to_optional(type, optional, value, implicit);
     }
 
-    if (const auto* result = dyn_cast<types::Result>(base_type)) {
-        auto* success = unwrap_type(result->success, !implicit);
-        auto* error = unwrap_type(result->error, !implicit);
-
-        if (success == error ||
-            (success != base_value_type && error != base_value_type)) {
-            return Value::poisoned();
-        }
-
-        auto* variable = create_alloca(base_type);
-
-        if (!variable) {
-            return Value::poisoned();
-        }
-
-        auto* value_ptr = m_builder.CreateStructGEP(
-            base_type->llvm_type, variable, union_member_value);
-
-        auto* tag_ptr = m_builder.CreateStructGEP(
-            base_type->llvm_type, variable, union_member_tag);
-
-        create_store(value, value_ptr);
-
-        m_builder.CreateStore(
-            llvm::ConstantInt::get(
-                m_primitive_types["bool"]->llvm_type,
-                error == base_value_type ? 1 : 0),
-            tag_ptr);
-
-        return {
-            .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+    if (auto* result = dyn_cast<types::Result>(base_type)) {
+        return cast_to_result(type, result, value, implicit);
     }
 
-    if (const auto* slice = dyn_cast<types::Slice>(base_type)) {
-        auto* slice_contained_type = unwrap_type(slice->type, !implicit);
-
-        if (auto* slice_value = dyn_cast<types::Slice>(base_value_type)) {
-            if (slice_contained_type !=
-                    unwrap_type(slice_value->type, !implicit) ||
-                (slice->is_mutable && !slice_value->is_mutable)) {
-                return Value::poisoned();
-            }
-
-            return {
-                .type = type,
-                .value = value.value,
-                .ptr_depth = value.ptr_depth,
-                .memcpy = value.memcpy};
-        }
-
-        if (auto* array = dyn_cast<types::VarLenArray>(base_value_type)) {
-            if (slice_contained_type != unwrap_type(array->type, !implicit)) {
-                return Value::poisoned();
-            }
-
-            if (slice->is_mutable && !value.is_mutable) {
-                return Value::poisoned();
-            }
-
-            auto* variable = create_alloca(base_type);
-
-            if (!variable) {
-                return Value::poisoned();
-            }
-
-            auto* ptr_member = m_builder.CreateStructGEP(
-                base_type->llvm_type, variable, slice_member_ptr);
-
-            auto* len_member = m_builder.CreateStructGEP(
-                base_type->llvm_type, variable, slice_member_len);
-
-            m_builder.CreateStore(load_lvalue(value).value, ptr_member);
-            m_builder.CreateStore(array->size, len_member);
-
-            return {
-                .type = type,
-                .value = variable,
-                .ptr_depth = 1,
-                .memcpy = true};
-        }
-
-        const auto* array_type = dyn_cast<types::Array>(base_value_type);
-
-        if (!array_type) {
-            return Value::poisoned();
-        }
-
-        if (slice_contained_type != unwrap_type(array_type->type, !implicit)) {
-            return Value::poisoned();
-        }
-
-        if (slice->is_mutable && !value.is_mutable) {
-            return Value::poisoned();
-        }
-
-        auto array_value = materialize(value);
-
-        if (!array_value.ok()) {
-            return Value::poisoned();
-        }
-
-        auto* variable = create_alloca(base_type);
-
-        if (!variable) {
-            return Value::poisoned();
-        }
-
-        auto* ptr_member = m_builder.CreateStructGEP(
-            base_type->llvm_type, variable, slice_member_ptr);
-
-        auto* len_member = m_builder.CreateStructGEP(
-            base_type->llvm_type, variable, slice_member_len);
-
-        auto* ptr_value = m_builder.CreateGEP(
-            slice_contained_type->llvm_type, load_lvalue(array_value).value,
-            llvm::ConstantInt::get(m_size, 0));
-
-        m_builder.CreateStore(ptr_value, ptr_member);
-
-        m_builder.CreateStore(
-            llvm::ConstantInt::get(m_size, array_type->size), len_member);
-
-        return {
-            .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+    if (auto* slice = dyn_cast<types::Slice>(base_type)) {
+        return cast_to_slice(type, slice, value, implicit);
     }
 
     if (auto* union_type = dyn_cast<types::Union>(base_type)) {
-        if (!union_type->implicit) {
-            return Value::poisoned();
-        }
-
-        std::size_t best_index = 0;
-        std::int8_t best_score = -1;
-
-        bool ambiguous = false;
-
-        for (std::size_t i = 0; i < union_type->fields.size(); ++i) {
-            auto* field_type = unwrap_type(union_type->fields[i]);
-            auto score = cast_score(field_type, value);
-
-            if (score > best_score) {
-                best_index = i;
-                best_score = score;
-                ambiguous = false;
-            } else if (score == best_score) {
-                ambiguous = true;
-            }
-        }
-
-        if (ambiguous || best_score < 0) {
-            return Value::poisoned();
-        }
-
-        auto result = cast(union_type->fields[best_index], value);
-        auto* variable = create_alloca(type);
-
-        if (!variable) {
-            return Value::poisoned();
-        }
-
-        auto* value_ptr = m_builder.CreateStructGEP(
-            type->llvm_type, variable, union_member_value);
-
-        create_store(result, value_ptr);
-
-        if (union_type->tag_type) {
-            auto* tag_ptr = m_builder.CreateStructGEP(
-                type->llvm_type, variable, union_member_tag);
-
-            m_builder.CreateStore(
-                llvm::ConstantInt::get(
-                    union_type->tag_type->llvm_type, best_index),
-                tag_ptr);
-        }
-
-        return {
-            .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+        return cast_to_union(type, union_type, value);
     }
 
     return primitive_cast(type, value, implicit);
