@@ -16,11 +16,6 @@ void Lexer::next_token() {
 
     skip_whitespaces();
 
-    auto single_char = [&](Token::Type type) {
-        m_token = {.type = type, .value = {}, .offset = m_offset};
-        get();
-    };
-
     if (eof()) {
         m_token = {.type = Eof, .value = {}, .offset = m_offset};
         return;
@@ -36,24 +31,9 @@ void Lexer::next_token() {
         return;
     }
 
-    auto twice = [&](Token::Type single, Token::Type type) {
-        m_token.offset = m_offset;
-        m_token.value = {};
-
-        char oper = get();
-
-        if (eof() || peek() != oper) {
-            m_token.type = single;
-            return;
-        }
-
-        get();
-        m_token.type = type;
-    };
-
-    auto twice_or_with_equal = [&](Token::Type single, Token::Type twice,
-                                   Token::Type with_eq,
-                                   Token::Type both = Eof) {
+    auto oper = [&](Token::Type single, Token::Type twice = Eof,
+                    Token::Type with_equal = Eof,
+                    Token::Type twice_equal = Eof) {
         m_token.offset = m_offset;
         m_token.value = {};
 
@@ -64,42 +44,26 @@ void Lexer::next_token() {
             return;
         }
 
-        if (peek() == '=') {
+        if (with_equal != Eof && peek() == '=') {
             get();
-
-            m_token.type = with_eq;
+            m_token.type = with_equal;
             return;
         }
 
-        if (peek() != oper) {
+        if (twice == Eof || peek() != oper) {
             m_token.type = single;
             return;
         }
 
         get();
 
-        if (!eof() && both != Eof && peek() == '=') {
+        if (twice_equal != Eof && !eof() && peek() == '=') {
             get();
-            m_token.type = both;
+            m_token.type = twice_equal;
             return;
         }
 
         m_token.type = twice;
-    };
-
-    auto with_equal = [&](Token::Type oper, Token::Type with_eq) {
-        m_token.offset = m_offset;
-        m_token.value = {};
-
-        get();
-
-        if (eof() || peek() != '=') {
-            m_token.type = oper;
-            return;
-        }
-
-        get();
-        m_token.type = with_eq;
     };
 
     auto unclosed_rune = [&] {
@@ -135,25 +99,25 @@ void Lexer::next_token() {
         get();
         break;
     case '(':
-        single_char(LeftParen);
+        oper(LeftParen);
         break;
     case ')':
-        single_char(RightParen);
+        oper(RightParen);
         break;
     case '{':
-        single_char(LeftBrace);
+        oper(LeftBrace);
         break;
     case '}':
-        single_char(RightBrace);
+        oper(RightBrace);
         break;
     case '[':
-        single_char(LeftBracket);
+        oper(LeftBracket);
         break;
     case ']':
-        single_char(RightBracket);
+        oper(RightBracket);
         break;
     case ',':
-        single_char(Comma);
+        oper(Comma);
         break;
     case '.':
         m_token.offset = m_offset;
@@ -189,19 +153,19 @@ void Lexer::next_token() {
 
         break;
     case ':':
-        twice(Colon, ColonColon);
+        oper(Colon, ColonColon);
         break;
     case '?':
-        twice(Question, QuestionQuestion);
+        oper(Question, QuestionQuestion);
         break;
     case ';':
-        single_char(Semicolon);
+        oper(Semicolon);
         break;
     case '~':
-        single_char(Not);
+        oper(Not);
         break;
     case '#':
-        single_char(Hash);
+        oper(Hash);
         break;
     case '+': {
         m_token.offset = m_offset;
@@ -266,10 +230,10 @@ void Lexer::next_token() {
         break;
     }
     case '*':
-        with_equal(Star, StarEqual);
+        oper(Star, Eof, StarEqual);
         break;
     case '%':
-        with_equal(Percent, PercentEqual);
+        oper(Percent, Eof, PercentEqual);
         break;
     case '/': {
         m_token.offset = m_offset;
@@ -302,26 +266,25 @@ void Lexer::next_token() {
         break;
     }
     case '=':
-        with_equal(Equal, EqualEqual);
+        oper(Equal, Eof, EqualEqual);
         break;
     case '!':
-        with_equal(Bang, BangEqual);
+        oper(Bang, Eof, BangEqual);
         break;
     case '>':
-        twice_or_with_equal(
-            Greater, GreaterGreater, GreaterEqual, GreaterGreaterEqual);
+        oper(Greater, GreaterGreater, GreaterEqual, GreaterGreaterEqual);
         break;
     case '<':
-        twice_or_with_equal(Less, LessLess, LessEqual, LessLessEqual);
+        oper(Less, LessLess, LessEqual, LessLessEqual);
         break;
     case '&':
-        twice_or_with_equal(And, AndAnd, AndEqual);
+        oper(And, AndAnd, AndEqual);
         break;
     case '|':
-        twice_or_with_equal(Or, OrOr, OrEqual);
+        oper(Or, OrOr, OrEqual);
         break;
     case '^':
-        with_equal(Xor, XorEqual);
+        oper(Xor, Eof, XorEqual);
         break;
     default:
         auto offset = m_offset;
