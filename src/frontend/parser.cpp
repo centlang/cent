@@ -191,9 +191,7 @@ std::vector<std::unique_ptr<ast::Expression>> Parser::parse_args() {
 }
 
 std::vector<ast::StructLiteral::Field> Parser::parse_field_values() {
-    std::vector<ast::StructLiteral::Field> result;
-
-    auto parse_field = [&] {
+    return parse_field_list<ast::StructLiteral::Field>([&](auto& result) {
         auto name = get();
 
         expect("`:`", Token::Type::Colon);
@@ -203,19 +201,7 @@ std::vector<ast::StructLiteral::Field> Parser::parse_field_values() {
                 OffsetValue{.value = name.value, .offset = name.offset},
                 std::move(value));
         }
-    };
-
-    while (match(Token::Type::Identifier)) {
-        parse_field();
-
-        if (match(Token::Type::RightBrace)) {
-            break;
-        }
-
-        expect("`,`", Token::Type::Comma);
-    }
-
-    return result;
+    });
 }
 
 std::optional<ast::FnProto> Parser::parse_fn_proto() {
@@ -1413,9 +1399,7 @@ Parser::parse_assignment(std::unique_ptr<ast::Expression> variable) {
 }
 
 std::vector<ast::Struct::Field> Parser::parse_fields() {
-    std::vector<ast::Struct::Field> result;
-
-    auto parse_field = [&] {
+    return parse_field_list<ast::Struct::Field>([&](auto& result) {
         auto name = get();
 
         if (auto type = expect_var_type()) {
@@ -1423,19 +1407,7 @@ std::vector<ast::Struct::Field> Parser::parse_fields() {
                 OffsetValue{.value = name.value, .offset = name.offset},
                 std::move(type));
         }
-    };
-
-    while (match(Token::Type::Identifier)) {
-        parse_field();
-
-        if (match(Token::Type::RightBrace)) {
-            break;
-        }
-
-        expect("`,`", Token::Type::Comma);
-    }
-
-    return result;
+    });
 }
 
 std::vector<std::unique_ptr<ast::Type>> Parser::parse_type_args() {
@@ -1509,9 +1481,7 @@ std::vector<OffsetValue<std::string>> Parser::parse_type_params() {
 }
 
 std::vector<ast::EnumDecl::Field> Parser::parse_enum_fields() {
-    std::vector<ast::EnumDecl::Field> result;
-
-    auto parse_field = [&] {
+    return parse_field_list<ast::EnumDecl::Field>([&](auto& result) {
         auto name = get();
 
         if (match_next(Token::Type::Equal)) {
@@ -1524,23 +1494,13 @@ std::vector<ast::EnumDecl::Field> Parser::parse_enum_fields() {
             result.emplace_back(
                 OffsetValue{.value = name.value, .offset = name.offset},
                 std::move(value));
-        } else {
-            result.emplace_back(
-                OffsetValue{.value = name.value, .offset = name.offset});
-        }
-    };
 
-    while (match(Token::Type::Identifier)) {
-        parse_field();
-
-        if (match(Token::Type::RightBrace)) {
-            break;
+            return;
         }
 
-        expect("`,`", Token::Type::Comma);
-    }
-
-    return result;
+        result.emplace_back(
+            OffsetValue{.value = name.value, .offset = name.offset});
+    });
 }
 
 std::unique_ptr<ast::VarDecl>

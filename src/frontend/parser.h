@@ -171,6 +171,23 @@ private:
 
     [[nodiscard]] std::vector<ast::Struct::Field> parse_fields();
 
+    template <typename Field, typename ParseFn>
+    [[nodiscard]] std::vector<Field> parse_field_list(ParseFn parse_fn) {
+        std::vector<Field> result;
+
+        while (match(Token::Type::Identifier)) {
+            parse_fn(result);
+
+            if (match(Token::Type::RightBrace)) {
+                break;
+            }
+
+            expect("`,`", Token::Type::Comma);
+        }
+
+        return result;
+    }
+
     [[nodiscard]] std::vector<std::unique_ptr<ast::Type>> parse_type_args();
 
     [[nodiscard]] std::vector<OffsetValue<std::string>> parse_type_params();
