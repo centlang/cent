@@ -433,6 +433,8 @@ void Lexer::number(bool after_dot) {
     std::uint8_t base = 10;
 
     auto get_int = [&] {
+        bool found = false;
+
         while (!eof()) {
             if (peek() == '_') {
                 get();
@@ -443,8 +445,11 @@ void Lexer::number(bool after_dot) {
                 break;
             }
 
+            found = true;
             m_token.value += get();
         }
+
+        return found;
     };
 
     if (peek() == '0') {
@@ -466,7 +471,10 @@ void Lexer::number(bool after_dot) {
         }
     }
 
-    get_int();
+    if (!get_int() && base != 10) {
+        error("expected digits");
+        return;
+    }
 
     auto exponent = [&] {
         m_token.value += get();
