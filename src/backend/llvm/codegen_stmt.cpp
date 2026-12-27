@@ -427,18 +427,14 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
 
     auto* value_type = unwrap_type(value.type);
 
-    if (auto* type = dyn_cast<types::Slice>(value_type)) {
-        if (stmt.is_mutable && !type->is_mutable) {
-            error(stmt.value->offset, "slice is not mutable");
-            return Value::poisoned();
-        }
-
+    auto collection_loop = [&](Type* element_type, auto get_length,
+                               auto get_ptr) {
         auto* usize_null = llvm::ConstantInt::get(m_size, 0);
 
         auto* index = create_alloca(m_size);
         m_builder.CreateStore(usize_null, index);
 
-        auto* length = load_struct_member(m_size, value, slice_member_len);
+        auto* length = get_length();
 
         m_builder.CreateCondBr(
             m_builder.CreateICmpULT(usize_null, length), loop_body, m_loop_end);
@@ -448,16 +444,14 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
         auto current_names = m_current_scope->names;
         auto current_types = m_current_scope->types;
 
-        auto* ptr_value = load_struct_member(
-            llvm::PointerType::getUnqual(m_context), value, slice_member_ptr);
-
+        auto* ptr_value = get_ptr();
         auto* index_value = m_builder.CreateLoad(m_size, index);
 
         m_current_scope->names[stmt.name.value] = {
             .element =
-                {.type = type->type,
+                {.type = element_type,
                  .value = m_builder.CreateGEP(
-                     type->type->llvm_type, ptr_value, index_value),
+                     element_type->llvm_type, ptr_value, index_value),
                  .ptr_depth = 1,
                  .is_mutable = stmt.is_mutable},
             .unit = m_current_unit};
@@ -481,17 +475,23 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
         m_builder.CreateCondBr(
             m_builder.CreateICmpULT(incremented, length), loop_body,
             m_loop_end);
+    };
 
-        m_builder.SetInsertPoint(m_loop_end);
+    if (auto* type = dyn_cast<types::Slice>(value_type)) {
+        if (stmt.is_mutable && !type->is_mutable) {
+            error(stmt.value->offset, "slice is not mutable");
+            return Value::poisoned();
+        }
 
-        m_loop_defer_depth = loop_defer_depth;
-        m_loop_continue = loop_continue;
-        m_loop_end = loop_end;
-
-        return Value::poisoned();
-    }
-
-    if (auto* type = dyn_cast<types::Array>(value_type)) {
+        collection_loop(
+            type->type,
+            [&] { return load_struct_member(m_size, value, slice_member_len); },
+            [&] {
+                return load_struct_member(
+                    llvm::PointerType::getUnqual(m_context), value,
+                    slice_member_ptr);
+            });
+    } else if (auto* type = dyn_cast<types::Array>(value_type)) {
         if (stmt.is_mutable && !value.is_mutable) {
             error(stmt.value->offset, "array is not mutable");
             return Value::poisoned();
@@ -503,90 +503,71 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
             return Value::poisoned();
         }
 
-        auto* usize_null = llvm::ConstantInt::get(m_size, 0);
-
-        auto* index = create_alloca(m_size);
-        m_builder.CreateStore(usize_null, index);
-
-        auto* length = llvm::ConstantInt::get(m_size, type->size);
-
-        m_builder.CreateCondBr(
-            m_builder.CreateICmpULT(usize_null, length), loop_body, m_loop_end);
-
-        m_builder.SetInsertPoint(loop_body);
-
-        auto current_names = m_current_scope->names;
-        auto current_types = m_current_scope->types;
-
-        auto* index_value = m_builder.CreateLoad(m_size, index);
-
-        m_current_scope->names[stmt.name.value] = {
-            .element =
-                {.type = type->type,
-                 .value = m_builder.CreateGEP(
-                     type->type->llvm_type, value.value, index_value),
-                 .ptr_depth = 1,
-                 .is_mutable = stmt.is_mutable},
-            .unit = m_current_unit};
-
-        stmt.body->codegen(*this);
-
-        if (!m_builder.GetInsertBlock()->getTerminator()) {
-            m_builder.CreateBr(m_loop_continue);
-        }
-
-        m_current_scope->names = std::move(current_names);
-        m_current_scope->types = std::move(current_types);
-
-        m_builder.SetInsertPoint(m_loop_continue);
-
-        auto* incremented =
-            m_builder.CreateAdd(index_value, llvm::ConstantInt::get(m_size, 1));
-
-        m_builder.CreateStore(incremented, index);
-
-        m_builder.CreateCondBr(
-            m_builder.CreateICmpULT(incremented, length), loop_body,
-            m_loop_end);
-
-        m_builder.SetInsertPoint(m_loop_end);
-
-        m_loop_defer_depth = loop_defer_depth;
-        m_loop_continue = loop_continue;
-        m_loop_end = loop_end;
-
-        return Value::poisoned();
-    }
-
-    if (auto* type = dyn_cast<types::VarLenArray>(value_type)) {
+        collection_loop(
+            type->type,
+            [&] { return llvm::ConstantInt::get(m_size, type->size); },
+            [&] { return value.value; });
+    } else if (auto* type = dyn_cast<types::VarLenArray>(value_type)) {
         if (stmt.is_mutable && !value.is_mutable) {
             error(stmt.value->offset, "array is not mutable");
             return Value::poisoned();
         }
 
-        auto* usize_null = llvm::ConstantInt::get(m_size, 0);
+        collection_loop(
+            type->type, [&] { return type->size; },
+            [&] { return value.value; });
+    } else {
+        auto* range_type = dyn_cast<types::Range>(value_type);
 
-        auto* index = create_alloca(m_size);
-        m_builder.CreateStore(usize_null, index);
+        if (!range_type) {
+            error(stmt.value->offset, "not iterable");
+            return Value::poisoned();
+        }
+
+        if (stmt.is_mutable) {
+            error(stmt.value->offset, "ranges are not mutable");
+            return Value::poisoned();
+        }
+
+        auto* llvm_contained_type = range_type->type->llvm_type;
+
+        llvm::Value* begin =
+            load_struct_member(llvm_contained_type, value, range_member_begin);
+
+        llvm::Value* end =
+            load_struct_member(llvm_contained_type, value, range_member_end);
+
+        if (!range_type->type->is_sint() && !range_type->type->is_uint()) {
+            error(stmt.value->offset, "type mismatch");
+            return Value::poisoned();
+        }
+
+        auto* variable = create_alloca(range_type->type);
+        m_builder.CreateStore(begin, variable);
+
+        auto create_compare = [&](llvm::Value* begin, llvm::Value* end) {
+            if (range_type->inclusive) {
+                return range_type->type->is_sint()
+                           ? m_builder.CreateICmpSLE(begin, end)
+                           : m_builder.CreateICmpULE(begin, end);
+            }
+
+            return range_type->type->is_sint()
+                       ? m_builder.CreateICmpSLT(begin, end)
+                       : m_builder.CreateICmpULT(begin, end);
+        };
 
         m_builder.CreateCondBr(
-            m_builder.CreateICmpULT(usize_null, type->size), loop_body,
-            m_loop_end);
+            create_compare(begin, end), loop_body, m_loop_end);
 
         m_builder.SetInsertPoint(loop_body);
 
         auto current_names = m_current_scope->names;
         auto current_types = m_current_scope->types;
 
-        auto* index_value = m_builder.CreateLoad(m_size, index);
-
         m_current_scope->names[stmt.name.value] = {
             .element =
-                {.type = type->type,
-                 .value = m_builder.CreateGEP(
-                     type->type->llvm_type, value.value, index_value),
-                 .ptr_depth = 1,
-                 .is_mutable = stmt.is_mutable},
+                {.type = range_type->type, .value = variable, .ptr_depth = 1},
             .unit = m_current_unit};
 
         stmt.body->codegen(*this);
@@ -600,92 +581,15 @@ Value Codegen::generate(const ast::ForLoop& stmt) {
 
         m_builder.SetInsertPoint(m_loop_continue);
 
-        auto* incremented =
-            m_builder.CreateAdd(index_value, llvm::ConstantInt::get(m_size, 1));
+        auto* incremented = m_builder.CreateAdd(
+            m_builder.CreateLoad(llvm_contained_type, variable),
+            llvm::ConstantInt::get(llvm_contained_type, 1));
 
-        m_builder.CreateStore(incremented, index);
+        m_builder.CreateStore(incremented, variable);
 
         m_builder.CreateCondBr(
-            m_builder.CreateICmpULT(incremented, type->size), loop_body,
-            m_loop_end);
-
-        m_builder.SetInsertPoint(m_loop_end);
-
-        m_loop_defer_depth = loop_defer_depth;
-        m_loop_continue = loop_continue;
-        m_loop_end = loop_end;
-
-        return Value::poisoned();
+            create_compare(incremented, end), loop_body, m_loop_end);
     }
-
-    auto* type = dyn_cast<types::Range>(value_type);
-
-    if (!type) {
-        error(stmt.value->offset, "not iterable");
-        return Value::poisoned();
-    }
-
-    if (stmt.is_mutable) {
-        error(stmt.value->offset, "ranges are not mutable");
-        return Value::poisoned();
-    }
-
-    auto* llvm_contained_type = type->type->llvm_type;
-
-    llvm::Value* begin =
-        load_struct_member(llvm_contained_type, value, range_member_begin);
-
-    llvm::Value* end =
-        load_struct_member(llvm_contained_type, value, range_member_end);
-
-    if (!type->type->is_sint() && !type->type->is_uint()) {
-        error(stmt.value->offset, "type mismatch");
-        return Value::poisoned();
-    }
-
-    auto* variable = create_alloca(type->type);
-    m_builder.CreateStore(begin, variable);
-
-    auto create_compare = [&](llvm::Value* begin, llvm::Value* end) {
-        if (type->inclusive) {
-            return type->type->is_sint() ? m_builder.CreateICmpSLE(begin, end)
-                                         : m_builder.CreateICmpULE(begin, end);
-        }
-
-        return type->type->is_sint() ? m_builder.CreateICmpSLT(begin, end)
-                                     : m_builder.CreateICmpULT(begin, end);
-    };
-
-    m_builder.CreateCondBr(create_compare(begin, end), loop_body, m_loop_end);
-
-    m_builder.SetInsertPoint(loop_body);
-
-    auto current_names = m_current_scope->names;
-    auto current_types = m_current_scope->types;
-
-    m_current_scope->names[stmt.name.value] = {
-        .element = {.type = type->type, .value = variable, .ptr_depth = 1},
-        .unit = m_current_unit};
-
-    stmt.body->codegen(*this);
-
-    if (!m_builder.GetInsertBlock()->getTerminator()) {
-        m_builder.CreateBr(m_loop_continue);
-    }
-
-    m_current_scope->names = std::move(current_names);
-    m_current_scope->types = std::move(current_types);
-
-    m_builder.SetInsertPoint(m_loop_continue);
-
-    auto* incremented = m_builder.CreateAdd(
-        m_builder.CreateLoad(llvm_contained_type, variable),
-        llvm::ConstantInt::get(llvm_contained_type, 1));
-
-    m_builder.CreateStore(incremented, variable);
-
-    m_builder.CreateCondBr(
-        create_compare(incremented, end), loop_body, m_loop_end);
 
     m_builder.SetInsertPoint(m_loop_end);
 
