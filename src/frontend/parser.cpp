@@ -1924,7 +1924,7 @@ std::vector<ast::NamedImport> Parser::parse_named_imports() {
 
             result.emplace_back(
                 OffsetValue{name->value, name->offset},
-                OffsetValue{alias->value, name->offset});
+                OffsetValue{alias->value, alias->offset});
         } else {
             result.emplace_back(OffsetValue{name->value, name->offset});
         }
@@ -1933,7 +1933,7 @@ std::vector<ast::NamedImport> Parser::parse_named_imports() {
             break;
         }
 
-        expect("`{` or `,`", Token::Type::Comma);
+        expect("`,` or `}`", Token::Type::Comma);
     }
 
     return result;
