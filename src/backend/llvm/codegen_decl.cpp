@@ -100,7 +100,8 @@ Value Codegen::generate(const ast::FnDecl& decl) {
 }
 
 Value Codegen::generate(const ast::Struct& decl) {
-    auto [is_extern, packed] = parse_attrs_validate(decl, "extern", "packed");
+    auto [is_extern, packed] =
+        parse_attrs_validate(decl.attributes, "extern", "packed");
 
     if (m_current_scope->types.contains(decl.name.value) ||
         m_current_scope->generic_structs.contains(decl.name.value) ||
@@ -240,7 +241,7 @@ Value Codegen::generate(const ast::Struct& decl) {
 
 Value Codegen::generate(const ast::Union& decl) {
     auto [untagged, implicit] =
-        parse_attrs_validate(decl, "untagged", "implicit");
+        parse_attrs_validate(decl.attributes, "untagged", "implicit");
 
     if (m_current_scope->types.contains(decl.name.value) ||
         m_current_scope->generic_structs.contains(decl.name.value) ||
@@ -503,7 +504,7 @@ Value Codegen::generate(const ast::EnumDecl& decl) {
 }
 
 Value Codegen::generate(const ast::TypeAlias& decl) {
-    auto [distinct] = parse_attrs_validate(decl, "distinct");
+    auto [distinct] = parse_attrs_validate(decl.attributes, "distinct");
     auto* type = decl.type->codegen(*this);
 
     if (!type) {
@@ -525,7 +526,7 @@ Value Codegen::generate(const ast::TypeAlias& decl) {
 }
 
 Value Codegen::generate(const ast::VarDecl& decl) {
-    auto [is_extern] = parse_attrs_validate(decl, "extern");
+    auto [is_extern] = parse_attrs_validate(decl.attributes, "extern");
 
     if (decl.mutability == ast::VarDecl::Mut::Const) {
         if (!decl.value) {
@@ -718,11 +719,11 @@ void Codegen::generate_for_fn_proto(
     std::map<std::string_view, GenericFunction>& associated_fns,
     Type* self_type, const std::vector<types::TypeParam*>& parent_params,
     const ast::ForBlock& for_block) {
-    if (!matches_target(func)) {
+    if (!matches_target(func.attributes)) {
         return;
     }
 
-    auto [alwaysinline] = parse_attrs_validate(func, "alwaysinline");
+    auto [alwaysinline] = parse_attrs_validate(func.attributes, "alwaysinline");
 
     if (associated_fns.contains(func.name.value)) {
         error(
@@ -972,8 +973,8 @@ Value Codegen::generate(const ast::ForBlock& decl) {
 }
 
 void Codegen::generate_fn_proto(const ast::FnDecl& decl) {
-    auto [is_extern, alwaysinline, symbol] =
-        parse_attrs_validate(decl, "extern", "alwaysinline", "symbol");
+    auto [is_extern, alwaysinline, symbol] = parse_attrs_validate(
+        decl.attributes, "extern", "alwaysinline", "symbol");
 
     if (!is_extern && !decl.block) {
         error(decl.name.offset, "{} has no body", log::quoted(decl.name.value));

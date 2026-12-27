@@ -880,16 +880,6 @@ void Parser::parse_toplevel(
         }
     };
 
-    if (match_next(With)) {
-        if (!parse_with(module)) {
-            skip_until_decl();
-            return;
-        }
-
-        expect("`;`", Token::Type::Semicolon);
-        return;
-    }
-
     std::vector<ast::Attribute> attrs = std::move(attributes);
 
     if (match_next(Hash)) {
@@ -915,6 +905,16 @@ void Parser::parse_toplevel(
 
             return;
         }
+    }
+
+    if (match_next(With)) {
+        if (!parse_with(module, attrs)) {
+            skip_until_decl();
+            return;
+        }
+
+        expect("`;`", Token::Type::Semicolon);
+        return;
     }
 
     bool is_public = false;
@@ -1825,7 +1825,8 @@ std::unique_ptr<ast::Module> Parser::parse_submodule(
     return submodule;
 }
 
-bool Parser::parse_with(ast::Module& module) {
+bool Parser::parse_with(
+    ast::Module& module, const std::vector<ast::Attribute>& attrs) {
     auto name = expect("module name", Token::Type::Identifier);
 
     if (!name) {
@@ -1898,7 +1899,7 @@ bool Parser::parse_with(ast::Module& module) {
             return false;
         }
 
-        module.imports.emplace_back(std::move(submodule), named_imports);
+        module.imports.emplace_back(std::move(submodule), named_imports, attrs);
     }
 
     return true;

@@ -13,6 +13,8 @@
 #include "ast/decl/fn_decl.h"
 #include "ast/decl/for_block.h"
 #include "ast/decl/var_decl.h"
+
+#include "ast/attribute.h"
 #include "ast/node.h"
 
 namespace cent::ast {
@@ -25,6 +27,7 @@ struct NamedImport {
 struct Import {
     std::unique_ptr<Module> module;
     std::vector<NamedImport> named_imports;
+    std::vector<Attribute> attributes;
 };
 
 struct Module : Node {

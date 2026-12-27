@@ -461,6 +461,12 @@ void Codegen::generate(const ast::Module& module) {
     m_current_scope->scopes["core"] = m_core_module;
 
     for (const auto& imported : module.imports) {
+        report_invalid_attrs(imported.attributes, {});
+
+        if (!matches_target(imported.attributes)) {
+            continue;
+        }
+
         auto& submodule = *imported.module;
 
         m_filename = submodule.path.string();
@@ -494,7 +500,7 @@ void Codegen::generate(const ast::Module& module) {
     m_current_unit = unit;
 
     for (const auto& type : module.types) {
-        if (!matches_target(*type)) {
+        if (!matches_target(type->attributes)) {
             continue;
         }
 
@@ -502,7 +508,7 @@ void Codegen::generate(const ast::Module& module) {
     }
 
     for (const auto& variable : module.variables) {
-        if (!matches_target(*variable)) {
+        if (!matches_target(variable->attributes)) {
             continue;
         }
 
@@ -510,7 +516,7 @@ void Codegen::generate(const ast::Module& module) {
     }
 
     for (const auto& function : module.functions) {
-        if (!matches_target(*function)) {
+        if (!matches_target(function->attributes)) {
             continue;
         }
 
@@ -518,7 +524,7 @@ void Codegen::generate(const ast::Module& module) {
     }
 
     for (const auto& for_block : module.for_blocks) {
-        if (!matches_target(*for_block)) {
+        if (!matches_target(for_block->attributes)) {
             continue;
         }
 
@@ -526,7 +532,7 @@ void Codegen::generate(const ast::Module& module) {
     }
 
     for (const auto& function : module.functions) {
-        if (!matches_target(*function)) {
+        if (!matches_target(function->attributes)) {
             continue;
         }
 
@@ -536,7 +542,7 @@ void Codegen::generate(const ast::Module& module) {
     }
 
     for (const auto& for_block : module.for_blocks) {
-        if (!matches_target(*for_block)) {
+        if (!matches_target(for_block->attributes)) {
             continue;
         }
 
@@ -2797,9 +2803,9 @@ void Codegen::type_mismatch(
 }
 
 void Codegen::report_invalid_attrs(
-    const ast::Declaration& decl,
+    const std::vector<ast::Attribute>& attrs,
     std::initializer_list<std::string_view> allowed) {
-    for (const auto& attribute : decl.attributes) {
+    for (const auto& attribute : attrs) {
         const auto& [name, offset] = attribute.name;
 
         if (!attr_to_os_types(name).empty() || attr_to_arch_type(name) ||
@@ -2822,12 +2828,12 @@ void Codegen::report_invalid_attrs(
     }
 }
 
-bool Codegen::matches_target(const ast::Declaration& decl) {
+bool Codegen::matches_target(const std::vector<ast::Attribute>& attrs) {
     std::optional<bool> os_matches = std::nullopt;
     std::optional<bool> arch_matches = std::nullopt;
     std::optional<bool> env_matches = std::nullopt;
 
-    for (const auto& attr : decl.attributes) {
+    for (const auto& attr : attrs) {
         if (auto os_types = attr_to_os_types(attr.name.value);
             !os_types.empty()) {
             if (!os_matches.has_value()) {
@@ -2888,9 +2894,9 @@ bool Codegen::matches_target(const ast::Declaration& decl) {
     return true;
 }
 
-std::optional<OffsetValue<std::optional<std::string>>>
-Codegen::decl_get_attr(const ast::Declaration& decl, std::string_view attr) {
-    for (const auto& attribute : decl.attributes) {
+std::optional<OffsetValue<std::optional<std::string>>> Codegen::get_attr(
+    const std::vector<ast::Attribute>& attrs, std::string_view attr) {
+    for (const auto& attribute : attrs) {
         if (attribute.name.value == attr) {
             if (attribute.value) {
                 return OffsetValue{

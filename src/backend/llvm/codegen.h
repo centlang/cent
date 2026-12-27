@@ -21,6 +21,8 @@
 #include "offset_value.h"
 #include "util.h"
 
+#include "ast/attribute.h"
+
 #include "backend/llvm/types/function.h"
 #include "backend/llvm/types/primitive.h"
 #include "backend/llvm/types/struct.h"
@@ -444,35 +446,36 @@ private:
     }
 
     void report_invalid_attrs(
-        const ast::Declaration& decl,
+        const std::vector<ast::Attribute>& attrs,
         std::initializer_list<std::string_view> allowed);
 
     template <typename... Attrs>
     [[nodiscard]] std::array<
         std::optional<OffsetValue<std::optional<std::string>>>,
         sizeof...(Attrs)>
-    parse_attrs_validate(const ast::Declaration& decl, Attrs... attrs) {
-        report_invalid_attrs(decl, {attrs...});
-        return parse_attrs(decl, attrs...);
+    parse_attrs_validate(
+        const std::vector<ast::Attribute>& attributes, Attrs... attrs) {
+        report_invalid_attrs(attributes, {attrs...});
+        return parse_attrs(attributes, attrs...);
     }
 
     template <typename... Attrs>
     [[nodiscard]] std::array<
         std::optional<OffsetValue<std::optional<std::string>>>,
         sizeof...(Attrs)>
-    parse_attrs(const ast::Declaration& decl, Attrs... attrs) {
+    parse_attrs(const std::vector<ast::Attribute>& attributes, Attrs... attrs) {
         std::array<
             std::optional<OffsetValue<std::optional<std::string>>>,
             sizeof...(Attrs)>
-            result = {decl_get_attr(decl, attrs)...};
+            result = {get_attr(attributes, attrs)...};
 
         return result;
     }
 
-    [[nodiscard]] bool matches_target(const ast::Declaration& decl);
+    [[nodiscard]] bool matches_target(const std::vector<ast::Attribute>& attrs);
 
     [[nodiscard]] static std::optional<OffsetValue<std::optional<std::string>>>
-    decl_get_attr(const ast::Declaration& decl, std::string_view attr);
+    get_attr(const std::vector<ast::Attribute>& attrs, std::string_view attr);
 
     [[nodiscard]] static std::vector<llvm::Triple::OSType>
     attr_to_os_types(std::string_view attr) {

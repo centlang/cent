@@ -201,7 +201,8 @@ private:
     [[nodiscard]] std::unique_ptr<ast::Module>
     parse_submodule(const std::filesystem::path& path, std::string_view name);
 
-    [[nodiscard]] bool parse_with(ast::Module& module);
+    [[nodiscard]] bool
+    parse_with(ast::Module& module, const std::vector<ast::Attribute>& attrs);
 
     [[nodiscard]] std::vector<ast::NamedImport> parse_named_imports();
 
