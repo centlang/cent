@@ -1878,6 +1878,68 @@ Value Codegen::generate_bin_logical_expr(
         oper);
 }
 
+Value Codegen::create_cmp(
+    frontend::Token::Type oper, llvm::Value* lhs, llvm::Value* rhs,
+    Type* type) {
+    using enum frontend::Token::Type;
+
+    auto* bool_type = m_primitive_types["bool"].get();
+
+    if (type->is_float()) {
+        switch (oper) {
+        case Less:
+            return {
+                .type = bool_type, .value = m_builder.CreateFCmpOLT(lhs, rhs)};
+        case Greater:
+            return {
+                .type = bool_type, .value = m_builder.CreateFCmpOGT(lhs, rhs)};
+        case EqualEqual:
+            return {
+                .type = bool_type, .value = m_builder.CreateFCmpOEQ(lhs, rhs)};
+        case BangEqual:
+            return {
+                .type = bool_type, .value = m_builder.CreateFCmpUNE(lhs, rhs)};
+        case GreaterEqual:
+            return {
+                .type = bool_type, .value = m_builder.CreateFCmpOGE(lhs, rhs)};
+        case LessEqual:
+            return {
+                .type = bool_type, .value = m_builder.CreateFCmpOLE(lhs, rhs)};
+        default:
+            break;
+        }
+    }
+
+    switch (oper) {
+    case Less:
+        return {
+            .type = bool_type,
+            .value = type->is_sint() ? m_builder.CreateICmpSLT(lhs, rhs)
+                                     : m_builder.CreateICmpULT(lhs, rhs)};
+    case Greater:
+        return {
+            .type = bool_type,
+            .value = type->is_sint() ? m_builder.CreateICmpSGT(lhs, rhs)
+                                     : m_builder.CreateICmpUGT(lhs, rhs)};
+    case EqualEqual:
+        return {.type = bool_type, .value = m_builder.CreateICmpEQ(lhs, rhs)};
+    case BangEqual:
+        return {.type = bool_type, .value = m_builder.CreateICmpNE(lhs, rhs)};
+    case GreaterEqual:
+        return {
+            .type = bool_type,
+            .value = type->is_sint() ? m_builder.CreateICmpSGE(lhs, rhs)
+                                     : m_builder.CreateICmpUGE(lhs, rhs)};
+    case LessEqual:
+        return {
+            .type = bool_type,
+            .value = type->is_sint() ? m_builder.CreateICmpSLE(lhs, rhs)
+                                     : m_builder.CreateICmpULE(lhs, rhs)};
+    default:
+        return Value::poisoned();
+    }
+}
+
 Value Codegen::generate_bin_expr(
     OffsetValue<const Value&> lhs, OffsetValue<const Value&> rhs,
     OffsetValue<frontend::Token::Type> oper) {
@@ -2032,75 +2094,13 @@ Value Codegen::generate_bin_expr(
                          ? m_builder.CreateAShr(value_x.value, value_y.value)
                          : m_builder.CreateLShr(value_x.value, value_y.value)};
     case Less:
-        if (value_base_type->is_float()) {
-            return Value{
-                .type = m_primitive_types["bool"].get(),
-                .value = from_condition(
-                    m_builder.CreateFCmpOLT(value_x.value, value_y.value))};
-        }
-
-        return Value{
-            .type = m_primitive_types["bool"].get(),
-            .value = from_condition(
-                value_base_type->is_sint()
-                    ? m_builder.CreateICmpSLT(value_x.value, value_y.value)
-                    : m_builder.CreateICmpULT(value_x.value, value_y.value))};
     case Greater:
-        if (value_base_type->is_float()) {
-            return Value{
-                .type = m_primitive_types["bool"].get(),
-                .value = from_condition(
-                    m_builder.CreateFCmpOGT(value_x.value, value_y.value))};
-        }
-
-        return Value{
-            .type = m_primitive_types["bool"].get(),
-            .value = from_condition(
-                value_base_type->is_sint()
-                    ? m_builder.CreateICmpSGT(value_x.value, value_y.value)
-                    : m_builder.CreateICmpUGT(value_x.value, value_y.value))};
     case EqualEqual:
-        return Value{
-            .type = m_primitive_types["bool"].get(),
-            .value = from_condition(
-                value_base_type->is_float()
-                    ? m_builder.CreateFCmpOEQ(value_x.value, value_y.value)
-                    : m_builder.CreateICmpEQ(value_x.value, value_y.value))};
     case BangEqual:
-        return Value{
-            .type = m_primitive_types["bool"].get(),
-            .value = from_condition(
-                value_base_type->is_float()
-                    ? m_builder.CreateFCmpUNE(value_x.value, value_y.value)
-                    : m_builder.CreateICmpNE(value_x.value, value_y.value))};
     case GreaterEqual:
-        if (value_base_type->is_float()) {
-            return Value{
-                .type = m_primitive_types["bool"].get(),
-                .value = from_condition(
-                    m_builder.CreateFCmpOGE(value_x.value, value_y.value))};
-        }
-
-        return Value{
-            .type = m_primitive_types["bool"].get(),
-            .value = from_condition(
-                value_base_type->is_sint()
-                    ? m_builder.CreateICmpSGE(value_x.value, value_y.value)
-                    : m_builder.CreateICmpUGE(value_x.value, value_y.value))};
     case LessEqual:
-        if (value_base_type->is_float()) {
-            return Value{
-                .type = m_primitive_types["bool"].get(),
-                .value = from_condition(
-                    m_builder.CreateFCmpOLE(value_x.value, value_y.value))};
-        }
-
-        return Value{
-            .type = m_primitive_types["bool"].get(),
-            .value = from_condition(
-                value_base_type->is_sint()
-                    ? m_builder.CreateICmpSLE(value_x.value, value_y.value)
-                    : m_builder.CreateICmpULE(value_x.value, value_y.value))};
+        return create_cmp(
+            oper.value, value_x.value, value_y.value, value_base_type);
     default:
         return Value::poisoned();
     }

@@ -234,6 +234,10 @@ private:
         OffsetValue<const Value&> lhs, OffsetValue<const Value&> rhs,
         OffsetValue<frontend::Token::Type> oper);
 
+    [[nodiscard]] Value create_cmp(
+        frontend::Token::Type oper, llvm::Value* lhs, llvm::Value* rhs,
+        Type* type);
+
     [[nodiscard]] Value create_call(
         std::size_t offset, types::Function* type, llvm::Value* function,
         const std::vector<OffsetValue<Value>>& arguments);
