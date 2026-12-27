@@ -115,7 +115,7 @@ void Lexer::next_token() {
         }
 
         if (peek() == '\\') {
-            escape_seq();
+            escape_seq(true);
         } else {
             utf8_char();
         }
@@ -326,7 +326,7 @@ void Lexer::next_token() {
     }
 }
 
-void Lexer::escape_seq() {
+void Lexer::escape_seq(bool is_rune) {
     get();
 
     if (eof()) {
@@ -336,8 +336,7 @@ void Lexer::escape_seq() {
 
     auto invalid_unicode = [&] { error("invalid unicode escape character"); };
 
-    auto get_hex = [&]<typename ValueType>(
-                       std::uint8_t count) -> std::optional<ValueType> {
+    auto get_hex = [&](std::uint8_t count) -> std::optional<std::uint32_t> {
         std::string hex;
         hex.reserve(count);
 
@@ -350,7 +349,7 @@ void Lexer::escape_seq() {
             hex += get();
         }
 
-        ValueType value{};
+        std::uint32_t value{};
         std::from_chars(hex.data(), hex.data() + hex.size(), value, 16);
 
         return value;
@@ -358,7 +357,7 @@ void Lexer::escape_seq() {
 
     if (peek() == 'u') {
         get();
-        auto value = get_hex.template operator()<std::uint32_t>(4);
+        auto value = get_hex(4);
 
         if (!value) {
             return;
@@ -370,7 +369,7 @@ void Lexer::escape_seq() {
 
     if (peek() == 'U') {
         get();
-        auto value = get_hex.template operator()<std::uint32_t>(8);
+        auto value = get_hex(8);
 
         if (!value) {
             return;
@@ -382,13 +381,18 @@ void Lexer::escape_seq() {
 
     if (peek() == 'x') {
         get();
-        auto value = get_hex.template operator()<char>(2);
+        auto value = get_hex(2);
 
         if (!value) {
             return;
         }
 
-        m_token.value += *value;
+        if (is_rune) {
+            append_utf8(m_token.value, *value);
+        } else {
+            m_token.value += static_cast<char>(*value);
+        }
+
         return;
     }
 
@@ -529,7 +533,7 @@ void Lexer::string() {
         }
 
         if (peek() == '\\') {
-            escape_seq();
+            escape_seq(false);
             continue;
         }
 

@@ -29,7 +29,7 @@ private:
 
     char get() { return m_source[m_offset++]; }
 
-    void escape_seq();
+    void escape_seq(bool is_rune);
 
     [[nodiscard]] bool eof() const { return m_offset == m_source.size(); }
 
