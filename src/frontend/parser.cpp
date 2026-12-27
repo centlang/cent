@@ -1807,6 +1807,7 @@ std::unique_ptr<ast::Module> Parser::parse_submodule(
     auto code = read_file(path.string());
 
     if (!code) {
+        submodule_visiting = false;
         return nullptr;
     }
 
