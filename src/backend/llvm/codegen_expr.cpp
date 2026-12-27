@@ -1541,6 +1541,31 @@ Value Codegen::generate(const ast::IndexExpr& expr) {
         .is_mutable = value.is_mutable};
 }
 
+Value Codegen::create_slice(
+    std::size_t offset, types::Slice* type, llvm::Value* ptr, llvm::Value* low,
+    llvm::Value* high) {
+    auto* ptr_value = m_builder.CreateGEP(type->type->llvm_type, ptr, low);
+    auto* len_value = m_builder.CreateSub(high, low);
+
+    auto* variable = create_alloca_or_error(offset, type);
+
+    if (!variable) {
+        return Value::poisoned();
+    }
+
+    auto* ptr_member =
+        m_builder.CreateStructGEP(type->llvm_type, variable, slice_member_ptr);
+
+    auto* len_member =
+        m_builder.CreateStructGEP(type->llvm_type, variable, slice_member_len);
+
+    m_builder.CreateStore(ptr_value, ptr_member);
+    m_builder.CreateStore(len_value, len_member);
+
+    return Value{
+        .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+}
+
 Value Codegen::generate(const ast::SliceExpr& expr) {
     auto value = expr.value->codegen(*this);
 
@@ -1635,31 +1660,9 @@ Value Codegen::generate(const ast::SliceExpr& expr) {
                 high.value, llvm::ConstantInt::get(m_size, type->size), true);
         }
 
-        auto* ptr_value =
-            m_builder.CreateGEP(type->type->llvm_type, value.value, low.value);
-
-        auto* len_value = m_builder.CreateSub(high.value, low.value);
-
-        auto* variable = create_alloca_or_error(expr.offset, m_slice_type);
-
-        if (!variable) {
-            return Value::poisoned();
-        }
-
-        auto* ptr_member =
-            m_builder.CreateStructGEP(m_slice_type, variable, slice_member_ptr);
-
-        auto* len_member =
-            m_builder.CreateStructGEP(m_slice_type, variable, slice_member_len);
-
-        m_builder.CreateStore(ptr_value, ptr_member);
-        m_builder.CreateStore(len_value, len_member);
-
-        return Value{
-            .type = get_slice_type(type->type, value.is_mutable),
-            .value = variable,
-            .ptr_depth = 1,
-            .memcpy = true};
+        return create_slice(
+            expr.offset, get_slice_type(type->type, value.is_mutable),
+            value.value, low.value, high.value);
     }
 
     if (auto* type = dyn_cast<types::VarLenArray>(value_type)) {
@@ -1674,31 +1677,9 @@ Value Codegen::generate(const ast::SliceExpr& expr) {
             create_out_of_bounds_check(high.value, type->size, true);
         }
 
-        auto* ptr_value =
-            m_builder.CreateGEP(type->type->llvm_type, value.value, low.value);
-
-        auto* len_value = m_builder.CreateSub(high.value, low.value);
-
-        auto* variable = create_alloca_or_error(expr.offset, m_slice_type);
-
-        if (!variable) {
-            return Value::poisoned();
-        }
-
-        auto* ptr_member =
-            m_builder.CreateStructGEP(m_slice_type, variable, slice_member_ptr);
-
-        auto* len_member =
-            m_builder.CreateStructGEP(m_slice_type, variable, slice_member_len);
-
-        m_builder.CreateStore(ptr_value, ptr_member);
-        m_builder.CreateStore(len_value, len_member);
-
-        return Value{
-            .type = get_slice_type(type->type, value.is_mutable),
-            .value = variable,
-            .ptr_depth = 1,
-            .memcpy = true};
+        return create_slice(
+            expr.offset, get_slice_type(type->type, value.is_mutable),
+            value.value, low.value, high.value);
     }
 
     auto* type = dyn_cast<types::Slice>(value_type);
@@ -1733,28 +1714,7 @@ Value Codegen::generate(const ast::SliceExpr& expr) {
     auto* ptr_value = load_struct_member(
         llvm::PointerType::getUnqual(m_context), value, slice_member_ptr);
 
-    auto* new_ptr_value =
-        m_builder.CreateGEP(type->type->llvm_type, ptr_value, low.value);
-
-    auto* new_len_value = m_builder.CreateSub(high.value, low.value);
-
-    auto* variable = create_alloca_or_error(expr.offset, type);
-
-    if (!variable) {
-        return Value::poisoned();
-    }
-
-    auto* new_ptr_member =
-        m_builder.CreateStructGEP(type->llvm_type, variable, slice_member_ptr);
-
-    auto* new_len_member =
-        m_builder.CreateStructGEP(type->llvm_type, variable, slice_member_len);
-
-    m_builder.CreateStore(new_ptr_value, new_ptr_member);
-    m_builder.CreateStore(new_len_value, new_len_member);
-
-    return Value{
-        .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+    return create_slice(expr.offset, type, ptr_value, low.value, high.value);
 }
 
 Value Codegen::generate(const ast::AsExpr& expr) {

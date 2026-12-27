@@ -266,6 +266,10 @@ private:
     void create_store(const Value& src, llvm::Value* dest);
     void zero_init(llvm::Value* value, Type* type);
 
+    [[nodiscard]] Value create_slice(
+        std::size_t offset, types::Slice* type, llvm::Value* ptr,
+        llvm::Value* low, llvm::Value* high);
+
     [[nodiscard]] llvm::Value* create_alloca_or_error(
         std::size_t offset, llvm::Type* type, llvm::Value* size = nullptr);
 
