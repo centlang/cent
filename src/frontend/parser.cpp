@@ -302,7 +302,9 @@ std::optional<ast::FnProto> Parser::parse_fn_proto() {
 
     std::unique_ptr<ast::Type> return_type = nullptr;
 
-    if (!match(Semicolon, LeftBrace, RightParen, Comma)) {
+    if (!match(
+            Semicolon, LeftBrace, RightParen, Comma, Equal, Greater,
+            RightBrace)) {
         return_type = expect_type();
 
         if (!return_type) {
