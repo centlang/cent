@@ -420,7 +420,7 @@ std::unique_ptr<ast::Expression> Parser::expect_prefix(bool is_condition) {
                 std::move(fields));
         }
 
-        if (!is_condition && match_generic()) {
+        if (match_generic()) {
             auto parent_type_args = parse_type_args();
 
             if (match_next(LeftParen)) {
@@ -642,7 +642,7 @@ Parser::expect_access_or_call_expr(bool is_condition) {
             return nullptr;
         }
 
-        if (!is_condition && match_generic()) {
+        if (match_generic()) {
             auto type_args = parse_type_args();
 
             if (!expect("`(`", LeftParen)) {
