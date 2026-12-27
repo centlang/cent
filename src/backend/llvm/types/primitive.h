@@ -127,6 +127,10 @@ struct Pointer : detail::Ty<Pointer, Type::Kind::Pointer> {
     : Ty{llvm_type}, type{type}, is_mutable{is_mutable} {}
 
     [[nodiscard]] std::string to_string() const override {
+        if (type->kind == Type::Kind::Function) {
+            return type->to_string();
+        }
+
         return (is_mutable ? "*mut " : "*") + type->to_string();
     }
 

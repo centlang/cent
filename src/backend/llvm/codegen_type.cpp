@@ -207,7 +207,13 @@ Type* Codegen::generate(const ast::TupleType& type) {
 }
 
 Type* Codegen::generate(const ast::FnPointer& type) {
-    return generate_fn_type(type.proto);
+    auto* fn_type = generate_fn_type(type.proto);
+
+    if (!fn_type) {
+        return nullptr;
+    }
+
+    return get_ptr_type(fn_type, false);
 }
 
 types::Function* Codegen::generate_fn_type(const ast::FnProto& proto) {

@@ -81,6 +81,11 @@ Value Codegen::generate(const ast::UnaryExpr& expr) {
             return Value::poisoned();
         }
 
+        if (is<types::Function>(pointer->type)) {
+            error(expr.offset, "cannot dereference a function pointer");
+            return Value::poisoned();
+        }
+
         return Value{
             .type = pointer->type,
             .value = value.value,
@@ -88,11 +93,6 @@ Value Codegen::generate(const ast::UnaryExpr& expr) {
             .is_mutable = pointer->is_mutable};
     }
     case And:
-        if (llvm::isa_and_nonnull<llvm::Function>(value.value)) {
-            return Value{
-                .type = get_ptr_type(value.type, false), .value = value.value};
-        }
-
         if (!llvm::isa_and_nonnull<llvm::AllocaInst>(value.value) &&
             !llvm::isa_and_nonnull<llvm::GetElementPtrInst>(value.value) &&
             !llvm::isa_and_nonnull<llvm::GlobalVariable>(value.value)) {
@@ -723,13 +723,19 @@ Value Codegen::generate(const ast::Identifier& expr) {
 
     auto [name, offset] = expr.value.back();
 
-    auto* result = get_name(offset, name, *scope);
+    auto* value = get_name(offset, name, *scope);
 
-    if (!result) {
+    if (!value) {
         return Value::poisoned();
     }
 
-    return *result;
+    auto result = *value;
+
+    if (is<types::Function>(result.type)) {
+        result.type = get_ptr_type(result.type, false);
+    }
+
+    return result;
 }
 
 Value Codegen::generate(const ast::CallExpr& expr) {
