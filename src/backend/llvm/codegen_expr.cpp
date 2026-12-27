@@ -1885,26 +1885,24 @@ Value Codegen::create_cmp(
 
     auto* bool_type = m_primitive_types["bool"].get();
 
+    auto make_bool = [&](llvm::Value* value) {
+        return Value{.type = bool_type, .value = from_condition(value)};
+    };
+
     if (type->is_float()) {
         switch (oper) {
         case Less:
-            return {
-                .type = bool_type, .value = m_builder.CreateFCmpOLT(lhs, rhs)};
+            return make_bool(m_builder.CreateFCmpOLT(lhs, rhs));
         case Greater:
-            return {
-                .type = bool_type, .value = m_builder.CreateFCmpOGT(lhs, rhs)};
+            return make_bool(m_builder.CreateFCmpOGT(lhs, rhs));
         case EqualEqual:
-            return {
-                .type = bool_type, .value = m_builder.CreateFCmpOEQ(lhs, rhs)};
+            return make_bool(m_builder.CreateFCmpOEQ(lhs, rhs));
         case BangEqual:
-            return {
-                .type = bool_type, .value = m_builder.CreateFCmpUNE(lhs, rhs)};
+            return make_bool(m_builder.CreateFCmpUNE(lhs, rhs));
         case GreaterEqual:
-            return {
-                .type = bool_type, .value = m_builder.CreateFCmpOGE(lhs, rhs)};
+            return make_bool(m_builder.CreateFCmpOGE(lhs, rhs));
         case LessEqual:
-            return {
-                .type = bool_type, .value = m_builder.CreateFCmpOLE(lhs, rhs)};
+            return make_bool(m_builder.CreateFCmpOLE(lhs, rhs));
         default:
             break;
         }
@@ -1912,29 +1910,25 @@ Value Codegen::create_cmp(
 
     switch (oper) {
     case Less:
-        return {
-            .type = bool_type,
-            .value = type->is_sint() ? m_builder.CreateICmpSLT(lhs, rhs)
-                                     : m_builder.CreateICmpULT(lhs, rhs)};
+        return make_bool(
+            type->is_sint() ? m_builder.CreateICmpSLT(lhs, rhs)
+                            : m_builder.CreateICmpULT(lhs, rhs));
     case Greater:
-        return {
-            .type = bool_type,
-            .value = type->is_sint() ? m_builder.CreateICmpSGT(lhs, rhs)
-                                     : m_builder.CreateICmpUGT(lhs, rhs)};
+        return make_bool(
+            type->is_sint() ? m_builder.CreateICmpSGT(lhs, rhs)
+                            : m_builder.CreateICmpUGT(lhs, rhs));
     case EqualEqual:
-        return {.type = bool_type, .value = m_builder.CreateICmpEQ(lhs, rhs)};
+        return make_bool(m_builder.CreateICmpEQ(lhs, rhs));
     case BangEqual:
-        return {.type = bool_type, .value = m_builder.CreateICmpNE(lhs, rhs)};
+        return make_bool(m_builder.CreateICmpNE(lhs, rhs));
     case GreaterEqual:
-        return {
-            .type = bool_type,
-            .value = type->is_sint() ? m_builder.CreateICmpSGE(lhs, rhs)
-                                     : m_builder.CreateICmpUGE(lhs, rhs)};
+        return make_bool(
+            type->is_sint() ? m_builder.CreateICmpSGE(lhs, rhs)
+                            : m_builder.CreateICmpUGE(lhs, rhs));
     case LessEqual:
-        return {
-            .type = bool_type,
-            .value = type->is_sint() ? m_builder.CreateICmpSLE(lhs, rhs)
-                                     : m_builder.CreateICmpULE(lhs, rhs)};
+        return make_bool(
+            type->is_sint() ? m_builder.CreateICmpSLE(lhs, rhs)
+                            : m_builder.CreateICmpULE(lhs, rhs));
     default:
         return Value::poisoned();
     }
