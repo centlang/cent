@@ -1591,6 +1591,26 @@ Value Codegen::cast_to_slice(
     auto* base_value_type = unwrap_type(value.type, !implicit);
     auto* contained = unwrap_type(slice->type, !implicit);
 
+    auto create_slice = [&](llvm::Value* length, auto get_ptr) {
+        auto* variable = create_alloca(slice);
+
+        if (!variable) {
+            return Value::poisoned();
+        }
+
+        auto* ptr_member = m_builder.CreateStructGEP(
+            slice->llvm_type, variable, slice_member_ptr);
+
+        auto* len_member = m_builder.CreateStructGEP(
+            slice->llvm_type, variable, slice_member_len);
+
+        m_builder.CreateStore(get_ptr(), ptr_member);
+        m_builder.CreateStore(length, len_member);
+
+        return Value{
+            .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+    };
+
     if (auto* slice_value = dyn_cast<types::Slice>(base_value_type)) {
         if (contained != unwrap_type(slice_value->type, !implicit) ||
             (slice->is_mutable && !slice_value->is_mutable)) {
@@ -1613,23 +1633,8 @@ Value Codegen::cast_to_slice(
             return Value::poisoned();
         }
 
-        auto* variable = create_alloca(slice);
-
-        if (!variable) {
-            return Value::poisoned();
-        }
-
-        auto* ptr_member = m_builder.CreateStructGEP(
-            slice->llvm_type, variable, slice_member_ptr);
-
-        auto* len_member = m_builder.CreateStructGEP(
-            slice->llvm_type, variable, slice_member_len);
-
-        m_builder.CreateStore(load_lvalue(value).value, ptr_member);
-        m_builder.CreateStore(array->size, len_member);
-
-        return {
-            .type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+        return create_slice(
+            array->size, [&] { return load_lvalue(value).value; });
     }
 
     const auto* array_type = dyn_cast<types::Array>(base_value_type);
@@ -1652,28 +1657,11 @@ Value Codegen::cast_to_slice(
         return Value::poisoned();
     }
 
-    auto* variable = create_alloca(slice);
-
-    if (!variable) {
-        return Value::poisoned();
-    }
-
-    auto* ptr_member =
-        m_builder.CreateStructGEP(slice->llvm_type, variable, slice_member_ptr);
-
-    auto* len_member =
-        m_builder.CreateStructGEP(slice->llvm_type, variable, slice_member_len);
-
-    auto* ptr_value = m_builder.CreateGEP(
-        contained->llvm_type, load_lvalue(array_value).value,
-        llvm::ConstantInt::get(m_size, 0));
-
-    m_builder.CreateStore(ptr_value, ptr_member);
-
-    m_builder.CreateStore(
-        llvm::ConstantInt::get(m_size, array_type->size), len_member);
-
-    return {.type = type, .value = variable, .ptr_depth = 1, .memcpy = true};
+    return create_slice(llvm::ConstantInt::get(m_size, array_type->size), [&] {
+        return m_builder.CreateGEP(
+            contained->llvm_type, load_lvalue(array_value).value,
+            llvm::ConstantInt::get(m_size, 0));
+    });
 }
 
 Value Codegen::cast_to_union(
