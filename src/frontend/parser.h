@@ -142,6 +142,9 @@ private:
     [[nodiscard]] std::optional<ast::FnProto> parse_fn_proto();
 
     [[nodiscard]] std::unique_ptr<ast::Expression>
+    parse_ident(const Token& token, bool is_condition);
+
+    [[nodiscard]] std::unique_ptr<ast::Expression>
     expect_prefix(bool is_condition);
 
     [[nodiscard]] std::unique_ptr<ast::Expression>

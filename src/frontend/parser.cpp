@@ -306,6 +306,106 @@ std::optional<ast::FnProto> Parser::parse_fn_proto() {
         .has_params = has_params};
 }
 
+std::unique_ptr<ast::Expression>
+Parser::parse_ident(const Token& token, bool is_condition) {
+    using enum Token::Type;
+
+    std::vector<OffsetValue<std::string>> value;
+    value.push_back(OffsetValue{.value = token.value, .offset = token.offset});
+
+    while (match_next(ColonColon)) {
+        auto name = expect("name", Identifier);
+
+        if (!name) {
+            return nullptr;
+        }
+
+        value.push_back(
+            OffsetValue{.value = name->value, .offset = name->offset});
+    }
+
+    if (!is_condition && match_next(LeftBrace)) {
+        auto fields = parse_field_values();
+
+        if (!expect("`,` or `}`", RightBrace)) {
+            return nullptr;
+        }
+
+        return std::make_unique<ast::StructLiteral>(
+            token.offset,
+            std::make_unique<ast::NamedType>(
+                token.offset, std::move(value),
+                std::vector<std::unique_ptr<ast::Type>>()),
+            std::move(fields));
+    }
+
+    if (!match_generic()) {
+        return std::make_unique<ast::Identifier>(
+            token.offset, std::move(value));
+    }
+
+    auto parent_type_args = parse_type_args();
+
+    if (match_next(LeftParen)) {
+        auto args = parse_args();
+
+        if (!expect("`)`", RightParen)) {
+            return nullptr;
+        }
+
+        return std::make_unique<ast::CallExprGeneric>(
+            token.offset,
+            std::make_unique<ast::Identifier>(token.offset, std::move(value)),
+            std::vector<std::unique_ptr<ast::Type>>{},
+            std::move(parent_type_args), std::move(args));
+    }
+
+    if (!match_next(ColonColon)) {
+        if (!expect("`{` or `(`", LeftBrace)) {
+            return nullptr;
+        }
+
+        auto fields = parse_field_values();
+
+        if (!expect("`,` or `}`", RightBrace)) {
+            return nullptr;
+        }
+
+        return std::make_unique<ast::StructLiteral>(
+            token.offset,
+            std::make_unique<ast::NamedType>(
+                token.offset, std::move(value), std::move(parent_type_args)),
+            std::move(fields));
+    }
+
+    auto name = expect("name", Identifier);
+
+    if (!name) {
+        return nullptr;
+    }
+
+    value.push_back(OffsetValue{.value = name->value, .offset = name->offset});
+
+    std::vector<std::unique_ptr<ast::Type>> type_args = parse_type_args();
+
+    std::vector<std::unique_ptr<ast::Expression>> args;
+
+    if (!expect("`(`", LeftParen)) {
+        return nullptr;
+    }
+
+    args = parse_args();
+
+    if (!expect("`)`", RightParen)) {
+        return nullptr;
+    }
+
+    return std::make_unique<ast::CallExprGeneric>(
+        token.offset,
+        std::make_unique<ast::Identifier>(token.offset, std::move(value)),
+        std::move(parent_type_args), std::move(type_args), std::move(args));
+}
+
 std::unique_ptr<ast::Expression> Parser::expect_prefix(bool is_condition) {
     using enum Token::Type;
 
@@ -376,109 +476,8 @@ std::unique_ptr<ast::Expression> Parser::expect_prefix(bool is_condition) {
         return std::make_unique<ast::NullLiteral>(token->offset);
     case Undefined:
         return std::make_unique<ast::Undefined>(token->offset);
-    case Identifier: {
-        std::vector<OffsetValue<std::string>> value;
-        value.push_back(
-            OffsetValue{.value = token->value, .offset = token->offset});
-
-        while (match_next(ColonColon)) {
-            auto name = expect("name", Identifier);
-
-            if (!name) {
-                return nullptr;
-            }
-
-            value.push_back(
-                OffsetValue{.value = name->value, .offset = name->offset});
-        }
-
-        if (!is_condition && match_next(LeftBrace)) {
-            auto fields = parse_field_values();
-
-            if (!expect("`,` or `}`", RightBrace)) {
-                return nullptr;
-            }
-
-            return std::make_unique<ast::StructLiteral>(
-                token->offset,
-                std::make_unique<ast::NamedType>(
-                    token->offset, std::move(value),
-                    std::vector<std::unique_ptr<ast::Type>>()),
-                std::move(fields));
-        }
-
-        if (match_generic()) {
-            auto parent_type_args = parse_type_args();
-
-            if (match_next(LeftParen)) {
-                auto args = parse_args();
-
-                if (!expect("`)`", RightParen)) {
-                    return nullptr;
-                }
-
-                return std::make_unique<ast::CallExprGeneric>(
-                    token->offset,
-                    std::make_unique<ast::Identifier>(
-                        token->offset, std::move(value)),
-                    std::vector<std::unique_ptr<ast::Type>>{},
-                    std::move(parent_type_args), std::move(args));
-            }
-
-            if (!match_next(ColonColon)) {
-                if (!expect("`{` or `(`", LeftBrace)) {
-                    return nullptr;
-                }
-
-                auto fields = parse_field_values();
-
-                if (!expect("`,` or `}`", RightBrace)) {
-                    return nullptr;
-                }
-
-                return std::make_unique<ast::StructLiteral>(
-                    token->offset,
-                    std::make_unique<ast::NamedType>(
-                        token->offset, std::move(value),
-                        std::move(parent_type_args)),
-                    std::move(fields));
-            }
-
-            auto name = expect("name", Identifier);
-
-            if (!name) {
-                return nullptr;
-            }
-
-            value.push_back(
-                OffsetValue{.value = name->value, .offset = name->offset});
-
-            std::vector<std::unique_ptr<ast::Type>> type_args =
-                parse_type_args();
-
-            std::vector<std::unique_ptr<ast::Expression>> args;
-
-            if (!expect("`(`", LeftParen)) {
-                return nullptr;
-            }
-
-            args = parse_args();
-
-            if (!expect("`)`", RightParen)) {
-                return nullptr;
-            }
-
-            return std::make_unique<ast::CallExprGeneric>(
-                token->offset,
-                std::make_unique<ast::Identifier>(
-                    token->offset, std::move(value)),
-                std::move(parent_type_args), std::move(type_args),
-                std::move(args));
-        }
-
-        return std::make_unique<ast::Identifier>(
-            token->offset, std::move(value));
-    }
+    case Identifier:
+        return parse_ident(*token, is_condition);
     case Minus:
     case Bang:
     case Star:
