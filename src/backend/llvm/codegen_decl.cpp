@@ -99,6 +99,55 @@ Value Codegen::generate(const ast::FnDecl& decl) {
     return Value::poisoned();
 }
 
+void Codegen::layout_struct(
+    types::Struct* struct_type, std::vector<StructField> fields, bool compact,
+    bool packed) {
+    if (compact) {
+        std::ranges::sort(fields, [](const auto& left, const auto& right) {
+            return left.size > right.size;
+        });
+    }
+
+    auto* llvm_struct_type =
+        static_cast<llvm::StructType*>(struct_type->llvm_type);
+
+    std::vector<llvm::Type*> llvm_fields;
+
+    llvm_fields.reserve(fields.size());
+    struct_type->fields.reserve(fields.size());
+
+    std::size_t max_element = 0;
+    std::size_t total_size = 0;
+
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+        const auto& field = fields[i];
+
+        llvm_fields.push_back(field.type->llvm_type);
+        struct_type->fields.push_back(field.type);
+
+        max_element = std::max<std::size_t>(
+            std::min<std::size_t>(
+                field.size, m_module->getDataLayout().getTypeAllocSize(m_size)),
+            max_element);
+
+        total_size += field.size;
+        m_members[llvm_struct_type][field.name] = i;
+    }
+
+    if (compact && max_element > 0) {
+        auto rem = total_size % max_element;
+
+        if (rem != 0) {
+            llvm_fields.push_back(
+                llvm::ArrayType::get(
+                    llvm::Type::getInt8Ty(m_context), max_element - rem));
+        }
+    }
+
+    llvm_struct_type->setBody(llvm_fields, packed);
+    struct_type->has_tail = llvm_fields.size() != struct_type->fields.size();
+}
+
 Value Codegen::generate(const ast::Struct& decl) {
     auto [is_extern, packed] =
         parse_attrs_validate(decl.attributes, "extern", "packed");
@@ -141,13 +190,7 @@ Value Codegen::generate(const ast::Struct& decl) {
         .is_public = decl.is_public,
         .unit = m_current_unit};
 
-    struct Field {
-        Type* type;
-        std::string_view name;
-        std::size_t size;
-    };
-
-    std::vector<Field> fields;
+    std::vector<StructField> fields;
     fields.reserve(decl.fields.size());
 
     for (const auto& field : decl.fields) {
@@ -161,50 +204,9 @@ Value Codegen::generate(const ast::Struct& decl) {
         fields.emplace_back(type, field.name.value, size);
     }
 
-    if (!is_extern && !packed) {
-        std::ranges::sort(fields, [](const auto& left, const auto& right) {
-            return left.size > right.size;
-        });
-    }
-
-    std::vector<llvm::Type*> llvm_fields;
-    std::vector<Type*> type_fields;
-
-    llvm_fields.reserve(fields.size());
-    type_fields.reserve(fields.size());
-
-    std::size_t max_element = 0;
-    std::size_t total_size = 0;
-
-    for (std::size_t i = 0; i < fields.size(); ++i) {
-        const auto& field = fields[i];
-
-        llvm_fields.push_back(field.type->llvm_type);
-        type_fields.push_back(field.type);
-
-        max_element = std::max<std::size_t>(
-            std::min<std::size_t>(
-                field.size, m_module->getDataLayout().getTypeAllocSize(m_size)),
-            max_element);
-
-        total_size += field.size;
-        m_members[llvm_struct_type][field.name] = i;
-    }
-
-    if (!is_extern && !packed && max_element > 0) {
-        auto rem = total_size % max_element;
-
-        if (rem != 0) {
-            llvm_fields.push_back(
-                llvm::ArrayType::get(
-                    llvm::Type::getInt8Ty(m_context), max_element - rem));
-        }
-    }
-
-    llvm_struct_type->setBody(llvm_fields, packed.has_value());
-
-    struct_type->fields = type_fields;
-    struct_type->has_tail = llvm_fields.size() != type_fields.size();
+    layout_struct(
+        struct_type, std::move(fields), !is_extern && !packed,
+        packed.has_value());
 
     return Value::poisoned();
 }

@@ -886,13 +886,7 @@ types::Struct* Codegen::inst_generic_struct(
     result = std::make_unique<types::Struct>(
         llvm_struct_type, name, std::vector<Type*>{}, false, type, types);
 
-    struct Field {
-        Type* type;
-        std::string_view name;
-        std::size_t size;
-    };
-
-    std::vector<Field> fields;
+    std::vector<StructField> fields;
     fields.reserve(type->fields.size());
 
     for (const auto& field : type->fields) {
@@ -905,48 +899,7 @@ types::Struct* Codegen::inst_generic_struct(
         fields.emplace_back(field_type, field.name, size);
     }
 
-    std::ranges::sort(fields, [](const auto& left, const auto& right) {
-        return left.size > right.size;
-    });
-
-    std::vector<llvm::Type*> llvm_fields;
-    std::vector<Type*> type_fields;
-    llvm_fields.reserve(fields.size());
-    type_fields.reserve(fields.size());
-
-    std::size_t max_element = 0;
-    std::size_t total_size = 0;
-
-    for (std::size_t i = 0; i < fields.size(); ++i) {
-        const auto& field = fields[i];
-
-        llvm_fields.push_back(field.type->llvm_type);
-        type_fields.push_back(field.type);
-
-        max_element = std::max<std::size_t>(
-            std::min<std::size_t>(
-                field.size, m_module->getDataLayout().getTypeAllocSize(m_size)),
-            max_element);
-
-        total_size += field.size;
-        m_members[llvm_struct_type][field.name] = i;
-    }
-
-    if (max_element > 0) {
-        auto rem = total_size % max_element;
-
-        if (rem != 0) {
-            llvm_fields.push_back(
-                llvm::ArrayType::get(
-                    llvm::Type::getInt8Ty(m_context), max_element - rem));
-        }
-    }
-
-    llvm_struct_type->setBody(llvm_fields, false);
-
-    result->fields = type_fields;
-    result->has_tail = llvm_fields.size() != type_fields.size();
-
+    layout_struct(result.get(), std::move(fields), true, false);
     return result.get();
 }
 

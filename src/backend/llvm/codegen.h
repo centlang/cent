@@ -218,6 +218,16 @@ private:
         return result;
     }
 
+    struct StructField {
+        Type* type;
+        std::string_view name;
+        std::size_t size;
+    };
+
+    void layout_struct(
+        types::Struct* struct_type, std::vector<StructField> fields,
+        bool compact, bool packed);
+
     [[nodiscard]] Type* inst_type_param(
         const std::vector<types::TypeParam*>& params,
         const std::vector<Type*>& args, Type* type);
