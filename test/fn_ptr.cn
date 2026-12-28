@@ -14,26 +14,26 @@ fn max(a: i32, b: i32) i32 {
     return b;
 }
 
-fn call(func: *fn(a: i32, b: i32) i32, a: i32, b: i32) i32 {
+fn call(func: fn(a: i32, b: i32) i32, a: i32, b: i32) i32 {
     return func(a, b);
 }
 
 fn main() {
-    let add_func = &add;
+    let add_func = add;
 
-    core::assert(call(&add, 42, 42) == 84);
+    core::assert(call(add, 42, 42) == 84);
     core::assert(call(add_func, 42, 42) == 84);
     core::assert(add_func(42, 42) == 84);
 
-    let mul_func = &mul;
+    let mul_func = mul;
 
     core::assert(call(mul_func, 42, 42) == 1764);
-    core::assert(call(&mul, 42, 42) == 1764);
+    core::assert(call(mul, 42, 42) == 1764);
     core::assert(mul_func(42, 42) == 1764);
 
-    let max_func = &max;
+    let max_func = max;
 
     core::assert(call(max_func, -42, 42) == 42);
-    core::assert(call(&max, 42, -42) == 42);
+    core::assert(call(max, 42, -42) == 42);
     core::assert(max_func(-42, 42) == 42);
 }

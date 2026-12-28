@@ -15,15 +15,15 @@ fn mul(a: i32, b: i32) i32 {
     return a * b;
 }
 
-fn apply_to(a: *mut i32, b: i32, f: *fn(a: i32, b: i32) i32) {
+fn apply_to(a: *mut i32, b: i32, f: fn(a: i32, b: i32) i32) {
     *a = f(*a, b);
 }
 
 fn main() {
     mut a = 42;
 
-    apply_to(&a, 27, &add);
-    apply_to(&a, 6, &mul);
+    apply_to(&a, 27, add);
+    apply_to(&a, 6, mul);
 
     c::printf(ffi::as_cstr("a is %d\0"), a);
 }

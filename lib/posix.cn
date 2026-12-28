@@ -44,7 +44,7 @@ pub const STDERR_FILENO = 2;
         pub const WNOHANG = 1;
     }
 
-    pub type sighandler_t = *fn(signal: c::int);
+    pub type sighandler_t = fn(signal: c::int);
 
     #(extern) {
         pub fn open(path: *c::char, flags: c::int, ...) c::int;
