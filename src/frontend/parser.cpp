@@ -532,7 +532,119 @@ std::unique_ptr<ast::Expression> Parser::expect_prefix(bool is_condition) {
     }
 }
 
-[[nodiscard]] std::unique_ptr<ast::Expression>
+std::unique_ptr<ast::Expression>
+Parser::parse_index_suffix(std::unique_ptr<ast::Expression> expr) {
+    using enum Token::Type;
+
+    if (!expect("`[`", LeftBracket)) {
+        return nullptr;
+    }
+
+    auto offset = expr->offset;
+    auto slice_offset = peek().offset;
+
+    std::unique_ptr<ast::Expression> low = nullptr;
+
+    if (!match(Colon)) {
+        low = expect_expr(false);
+
+        if (!low) {
+            return nullptr;
+        }
+    }
+
+    if (match_next(RightBracket)) {
+        if (!low) {
+            return nullptr;
+        }
+
+        return std::make_unique<ast::IndexExpr>(
+            offset, std::move(expr), std::move(low));
+    }
+
+    if (!expect("`]` or `:`", Colon)) {
+        return nullptr;
+    }
+
+    std::unique_ptr<ast::Expression> high = nullptr;
+
+    if (!match(RightBracket)) {
+        high = expect_expr(false);
+
+        if (!high) {
+            return nullptr;
+        }
+    }
+
+    if (!expect("`]`", RightBracket)) {
+        return nullptr;
+    }
+
+    if (!low && !high) {
+        error(slice_offset, "slice expressions require at least one index");
+        return nullptr;
+    }
+
+    return std::make_unique<ast::SliceExpr>(
+        offset, std::move(expr), std::move(low), std::move(high));
+}
+
+std::unique_ptr<ast::Expression>
+Parser::parse_member_suffix(std::unique_ptr<ast::Expression> expr) {
+    using enum Token::Type;
+
+    if (!expect("`.`", Dot)) {
+        return nullptr;
+    }
+
+    auto offset = expr->offset;
+
+    if (match_next(Bang)) {
+        return std::make_unique<ast::UnwrapExpr>(offset, std::move(expr));
+    }
+
+    auto member = expect("member name", Identifier, IntLiteral);
+
+    if (!member) {
+        return nullptr;
+    }
+
+    auto member_value =
+        OffsetValue{.value = member->value, .offset = member->offset};
+
+    if (match_generic()) {
+        auto type_args = parse_type_args();
+
+        if (!expect("`(`", LeftParen)) {
+            return nullptr;
+        }
+
+        auto args = parse_args();
+
+        if (!expect("`)`", RightParen)) {
+            return nullptr;
+        }
+
+        return std::make_unique<ast::MethodExprGeneric>(
+            offset, std::move(expr), std::move(member_value),
+            std::move(type_args), std::move(args));
+    }
+
+    if (match_next(LeftParen)) {
+        auto args = parse_args();
+
+        if (!expect("`)`", RightParen)) {
+            return nullptr;
+        }
+
+        return std::make_unique<ast::MethodExpr>(
+            offset, std::move(expr), std::move(member_value), std::move(args));
+    }
+
+    return std::make_unique<ast::MemberExpr>(offset, std::move(expr), *member);
+}
+
+std::unique_ptr<ast::Expression>
 Parser::expect_access_or_call_expr(bool is_condition) {
     using enum Token::Type;
 
@@ -556,121 +668,21 @@ Parser::expect_access_or_call_expr(bool is_condition) {
             continue;
         }
 
-        if (match_next(LeftBracket)) {
-            auto offset = peek().offset;
-
-            std::unique_ptr<ast::Expression> low = nullptr;
-
-            if (!match(Colon)) {
-                low = expect_expr(false);
-
-                if (!low) {
-                    return nullptr;
-                }
-            }
-
-            if (match_next(RightBracket)) {
-                if (!low) {
-                    return nullptr;
-                }
-
-                expression = std::make_unique<ast::IndexExpr>(
-                    expression->offset, std::move(expression), std::move(low));
-
-                continue;
-            }
-
-            if (!expect("`]` or `:`", Colon)) {
-                return nullptr;
-            }
-
-            std::unique_ptr<ast::Expression> high = nullptr;
-
-            if (!match(RightBracket)) {
-                high = expect_expr(false);
-
-                if (!high) {
-                    return nullptr;
-                }
-            }
-
-            if (!expect("`]`", RightBracket)) {
-                return nullptr;
-            }
-
-            if (!low && !high) {
-                error(offset, "slice expressions require at least one index");
-
-                return nullptr;
-            }
-
-            expression = std::make_unique<ast::SliceExpr>(
-                expression->offset, std::move(expression), std::move(low),
-                std::move(high));
-
-            continue;
-        }
-
-        if (!match_next(Dot)) {
+        if (match(LeftBracket)) {
+            expression = parse_index_suffix(std::move(expression));
+        } else if (match(Dot)) {
+            expression = parse_member_suffix(std::move(expression));
+        } else {
             return expression;
         }
 
-        if (match_next(Bang)) {
-            expression = std::make_unique<ast::UnwrapExpr>(
-                expression->offset, std::move(expression));
-
-            continue;
-        }
-
-        auto member = expect("member name", Identifier, IntLiteral);
-
-        if (!member) {
+        if (!expression) {
             return nullptr;
         }
-
-        if (match_generic()) {
-            auto type_args = parse_type_args();
-
-            if (!expect("`(`", LeftParen)) {
-                return nullptr;
-            }
-
-            auto args = parse_args();
-
-            if (!expect("`)`", RightParen)) {
-                return nullptr;
-            }
-
-            expression = std::make_unique<ast::MethodExprGeneric>(
-                expression->offset, std::move(expression),
-                OffsetValue{.value = member->value, .offset = member->offset},
-                std::move(type_args), std::move(args));
-
-            continue;
-        }
-
-        if (match_next(LeftParen)) {
-            auto args = parse_args();
-
-            if (!expect("`)`", RightParen)) {
-                return nullptr;
-            }
-
-            expression = std::make_unique<ast::MethodExpr>(
-                expression->offset, std::move(expression),
-                OffsetValue{.value = member->value, .offset = member->offset},
-                std::move(args));
-
-            continue;
-        }
-
-        expression = std::make_unique<ast::MemberExpr>(
-            expression->offset, std::move(expression), *member);
     }
 }
 
-[[nodiscard]] std::unique_ptr<ast::Expression>
-Parser::expect_as_expr(bool is_condition) {
+std::unique_ptr<ast::Expression> Parser::expect_as_expr(bool is_condition) {
     auto expression = expect_access_or_call_expr(is_condition);
 
     if (!expression) {

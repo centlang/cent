@@ -148,6 +148,12 @@ private:
     expect_prefix(bool is_condition);
 
     [[nodiscard]] std::unique_ptr<ast::Expression>
+    parse_index_suffix(std::unique_ptr<ast::Expression> expr);
+
+    [[nodiscard]] std::unique_ptr<ast::Expression>
+    parse_member_suffix(std::unique_ptr<ast::Expression> expr);
+
+    [[nodiscard]] std::unique_ptr<ast::Expression>
     expect_access_or_call_expr(bool is_condition);
 
     [[nodiscard]] std::unique_ptr<ast::Expression>
