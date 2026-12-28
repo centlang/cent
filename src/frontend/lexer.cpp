@@ -66,37 +66,12 @@ void Lexer::next_token() {
         m_token.type = twice;
     };
 
-    auto unclosed_rune = [&] {
-        error(m_token.offset, "unclosed rune literal");
-    };
-
     switch (peek()) {
     case '"':
         string();
         break;
     case '\'':
-        m_token = {
-            .type = Token::Type::RuneLiteral, .value = {}, .offset = m_offset};
-
-        get();
-
-        if (eof()) {
-            unclosed_rune();
-            return;
-        }
-
-        if (peek() == '\\') {
-            escape_seq(true);
-        } else {
-            utf8_char();
-        }
-
-        if (eof() || peek() != '\'') {
-            unclosed_rune();
-            return;
-        }
-
-        get();
+        rune();
         break;
     case '(':
         oper(LeftParen);
@@ -518,6 +493,35 @@ void Lexer::string() {
 
         utf8_char();
     }
+}
+
+void Lexer::rune() {
+    auto unclosed_rune = [&] {
+        error(m_token.offset, "unclosed rune literal");
+    };
+
+    m_token = {
+        .type = Token::Type::RuneLiteral, .value = {}, .offset = m_offset};
+
+    get();
+
+    if (eof()) {
+        unclosed_rune();
+        return;
+    }
+
+    if (peek() == '\\') {
+        escape_seq(true);
+    } else {
+        utf8_char();
+    }
+
+    if (eof() || peek() != '\'') {
+        unclosed_rune();
+        return;
+    }
+
+    get();
 }
 
 void Lexer::ident() {

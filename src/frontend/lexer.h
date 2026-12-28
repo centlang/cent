@@ -42,6 +42,7 @@ private:
     void number(bool after_dot);
 
     void string();
+    void rune();
     void ident();
 
     void utf8_char();
