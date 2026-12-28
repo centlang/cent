@@ -893,10 +893,7 @@ types::Struct* Codegen::inst_generic_struct(
         auto* field_type =
             inst_type_param(type->type_params, types, field.type);
 
-        auto size =
-            m_module->getDataLayout().getTypeAllocSize(field_type->llvm_type);
-
-        fields.emplace_back(field_type, field.name, size);
+        fields.emplace_back(field_type, field.name);
     }
 
     layout_struct(result.get(), std::move(fields), true, false);

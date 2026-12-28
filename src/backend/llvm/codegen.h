@@ -221,7 +221,6 @@ private:
     struct StructField {
         Type* type;
         std::string_view name;
-        std::size_t size;
     };
 
     void layout_struct(

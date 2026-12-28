@@ -102,9 +102,16 @@ Value Codegen::generate(const ast::FnDecl& decl) {
 void Codegen::layout_struct(
     types::Struct* struct_type, std::vector<StructField> fields, bool compact,
     bool packed) {
+    auto layout = m_module->getDataLayout();
+
+    auto alignment = [&](const StructField& field) {
+        return static_cast<std::size_t>(
+            layout.getABITypeAlign(field.type->llvm_type).value());
+    };
+
     if (compact) {
-        std::ranges::sort(fields, [](const auto& left, const auto& right) {
-            return left.size > right.size;
+        std::ranges::sort(fields, [&](const auto& left, const auto& right) {
+            return alignment(left) > alignment(right);
         });
     }
 
@@ -116,7 +123,7 @@ void Codegen::layout_struct(
     llvm_fields.reserve(fields.size());
     struct_type->fields.reserve(fields.size());
 
-    std::size_t max_element = 0;
+    std::size_t max_align = 0;
     std::size_t total_size = 0;
 
     for (std::size_t i = 0; i < fields.size(); ++i) {
@@ -125,22 +132,21 @@ void Codegen::layout_struct(
         llvm_fields.push_back(field.type->llvm_type);
         struct_type->fields.push_back(field.type);
 
-        max_element = std::max<std::size_t>(
-            std::min<std::size_t>(
-                field.size, m_module->getDataLayout().getTypeAllocSize(m_size)),
-            max_element);
+        max_align = std::max(max_align, alignment(field));
 
-        total_size += field.size;
+        total_size += static_cast<std::size_t>(
+            layout.getTypeAllocSize(field.type->llvm_type));
+
         m_members[llvm_struct_type][field.name] = i;
     }
 
-    if (compact && max_element > 0) {
-        auto rem = total_size % max_element;
+    if (compact && max_align > 0) {
+        auto rem = total_size % max_align;
 
         if (rem != 0) {
             llvm_fields.push_back(
                 llvm::ArrayType::get(
-                    llvm::Type::getInt8Ty(m_context), max_element - rem));
+                    llvm::Type::getInt8Ty(m_context), max_align - rem));
         }
     }
 
@@ -200,8 +206,7 @@ Value Codegen::generate(const ast::Struct& decl) {
             return Value::poisoned();
         }
 
-        auto size = m_module->getDataLayout().getTypeAllocSize(type->llvm_type);
-        fields.emplace_back(type, field.name.value, size);
+        fields.emplace_back(type, field.name.value);
     }
 
     layout_struct(
