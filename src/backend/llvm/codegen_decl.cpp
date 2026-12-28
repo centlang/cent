@@ -114,45 +114,15 @@ Value Codegen::generate(const ast::Struct& decl) {
     }
 
     if (!decl.type_params.empty()) {
-        GenericStruct result;
-        auto current_scope_types = m_current_scope->types;
+        if (auto result = generate_generic_decl<GenericStruct>(decl)) {
+            m_generic_struct_pool.push_back(
+                std::make_unique<GenericStruct>(std::move(*result)));
 
-        for (const auto& param : decl.type_params) {
-            m_named_types.push_back(
-                std::make_unique<types::TypeParam>(param.value));
-
-            result.type_params.push_back(
-                static_cast<types::TypeParam*>(m_named_types.back().get()));
-
-            m_current_scope->types[param.value] = {
-                .element = result.type_params.back(), .is_public = true};
+            m_current_scope->generic_structs[decl.name.value] = {
+                .element = m_generic_struct_pool.back().get(),
+                .is_public = decl.is_public,
+                .unit = m_current_unit};
         }
-
-        std::vector<GenericStruct::Field> fields;
-        fields.reserve(decl.fields.size());
-
-        for (const auto& field : decl.fields) {
-            auto* type = field.type->codegen(*this);
-
-            if (!type) {
-                return Value::poisoned();
-            }
-
-            fields.emplace_back(field.name.value, type);
-        }
-
-        m_current_scope->types = current_scope_types;
-
-        result.name = prefix_join(m_current_scope_prefix, decl.name.value);
-        result.fields = std::move(fields);
-
-        m_generic_struct_pool.push_back(
-            std::make_unique<GenericStruct>(std::move(result)));
-
-        m_current_scope->generic_structs[decl.name.value] = {
-            .element = m_generic_struct_pool.back().get(),
-            .is_public = decl.is_public,
-            .unit = m_current_unit};
 
         return Value::poisoned();
     }
@@ -278,52 +248,18 @@ Value Codegen::generate(const ast::Union& decl) {
     };
 
     if (!decl.type_params.empty()) {
-        GenericUnion result;
-        auto current_scope_types = m_current_scope->types;
+        if (auto result = generate_generic_decl<GenericUnion>(decl)) {
+            result->implicit = implicit.has_value();
+            result->tag_type = untagged ? nullptr : create_tag();
 
-        for (const auto& param : decl.type_params) {
-            m_named_types.push_back(
-                std::make_unique<types::TypeParam>(param.value));
+            m_generic_union_pool.push_back(
+                std::make_unique<GenericUnion>(std::move(*result)));
 
-            result.type_params.push_back(
-                static_cast<types::TypeParam*>(m_named_types.back().get()));
-
-            m_current_scope->types[param.value] = {
-                .element = result.type_params.back(), .is_public = true};
+            m_current_scope->generic_unions[decl.name.value] = {
+                .element = m_generic_union_pool.back().get(),
+                .is_public = decl.is_public,
+                .unit = m_current_unit};
         }
-
-        std::vector<GenericUnion::Field> fields;
-        fields.reserve(decl.fields.size());
-
-        for (const auto& field : decl.fields) {
-            auto* type = field.type->codegen(*this);
-
-            if (!type) {
-                return Value::poisoned();
-            }
-
-            fields.emplace_back(field.name.value, type);
-        }
-
-        m_current_scope->types = current_scope_types;
-
-        result.name = prefix_join(m_current_scope_prefix, decl.name.value);
-        result.fields = std::move(fields);
-        result.implicit = implicit.has_value();
-
-        if (untagged) {
-            result.tag_type = nullptr;
-        } else {
-            result.tag_type = create_tag();
-        }
-
-        m_generic_union_pool.push_back(
-            std::make_unique<GenericUnion>(std::move(result)));
-
-        m_current_scope->generic_unions[decl.name.value] = {
-            .element = m_generic_union_pool.back().get(),
-            .is_public = decl.is_public,
-            .unit = m_current_unit};
 
         return Value::poisoned();
     }

@@ -183,6 +183,41 @@ private:
 
     void generate(const ast::Module& module);
 
+    template <typename Generic, typename Decl>
+    [[nodiscard]] std::optional<Generic>
+    generate_generic_decl(const Decl& decl) {
+        Generic result;
+        auto current_scope_types = m_current_scope->types;
+
+        for (const auto& param : decl.type_params) {
+            m_named_types.push_back(
+                std::make_unique<types::TypeParam>(param.value));
+
+            result.type_params.push_back(
+                static_cast<types::TypeParam*>(m_named_types.back().get()));
+
+            m_current_scope->types[param.value] = {
+                .element = result.type_params.back(), .is_public = true};
+        }
+
+        result.fields.reserve(decl.fields.size());
+
+        for (const auto& field : decl.fields) {
+            auto* type = field.type->codegen(*this);
+
+            if (!type) {
+                return std::nullopt;
+            }
+
+            result.fields.emplace_back(field.name.value, type);
+        }
+
+        m_current_scope->types = current_scope_types;
+        result.name = prefix_join(m_current_scope_prefix, decl.name.value);
+
+        return result;
+    }
+
     [[nodiscard]] Type* inst_type_param(
         const std::vector<types::TypeParam*>& params,
         const std::vector<Type*>& args, Type* type);
