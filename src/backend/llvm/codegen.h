@@ -218,6 +218,9 @@ private:
         return result;
     }
 
+    [[nodiscard]] std::optional<GenericFunction>
+    generate_generic_fn_proto(const ast::FnDecl& decl);
+
     struct StructField {
         Type* type;
         std::string_view name;

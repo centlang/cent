@@ -654,6 +654,65 @@ Value Codegen::generate(const ast::VarDecl& decl) {
     return Value::poisoned();
 }
 
+std::optional<GenericFunction>
+Codegen::generate_generic_fn_proto(const ast::FnDecl& decl) {
+    GenericFunction result;
+    auto scope_types = m_current_scope->types;
+
+    for (const auto& param : decl.type_params) {
+        m_named_types.push_back(
+            std::make_unique<types::TypeParam>(param.value));
+
+        result.type_params.emplace_back(
+            static_cast<types::TypeParam*>(m_named_types.back().get()));
+
+        m_current_scope->types[param.value] = {
+            .element = result.type_params.back(), .is_public = true};
+    }
+
+    Type* return_type = m_void_type.get();
+
+    if (decl.proto.return_type) {
+        return_type = decl.proto.return_type->codegen(*this);
+
+        if (!return_type) {
+            m_current_scope->types = scope_types;
+            return std::nullopt;
+        }
+    }
+
+    result.params.reserve(decl.proto.params.size());
+
+    for (const auto& parameter : decl.proto.params) {
+        auto* type = parameter.type->codegen(*this);
+
+        if (!type) {
+            m_current_scope->types = scope_types;
+            return std::nullopt;
+        }
+
+        result.params.emplace_back(
+            parameter.name.value, type, parameter.is_mutable);
+
+        if (parameter.value) {
+            result.default_args.push_back(parameter.value.get());
+        }
+    }
+
+    m_current_scope->types = scope_types;
+
+    result.offset = decl.name.offset;
+    result.name = decl.name.value;
+    result.return_type = return_type;
+    result.block = decl.block.get();
+    result.has_params = decl.proto.has_params;
+    result.prefix = m_current_scope_prefix;
+    result.scope = m_current_scope;
+    result.source_file = m_filename;
+
+    return result;
+}
+
 void Codegen::generate_for_fn_proto(
     const ast::FnDecl& func,
     std::map<std::string_view, GenericFunction>& associated_fns,
@@ -683,66 +742,19 @@ void Codegen::generate_for_fn_proto(
         return;
     }
 
-    auto scope_types = m_current_scope->types;
-    std::vector<types::TypeParam*> type_args;
+    auto generic = generate_generic_fn_proto(func);
 
-    for (const auto& param : func.type_params) {
-        m_named_types.push_back(
-            std::make_unique<types::TypeParam>(param.value));
-
-        type_args.push_back(
-            static_cast<types::TypeParam*>(m_named_types.back().get()));
-
-        m_current_scope->types[param.value] = {
-            .element = type_args.back(), .is_public = true};
+    if (!generic) {
+        return;
     }
-
-    Type* return_type = m_void_type.get();
-
-    if (func.proto.return_type) {
-        return_type = func.proto.return_type->codegen(*this);
-
-        if (!return_type) {
-            m_current_scope->types = scope_types;
-            return;
-        }
-    }
-
-    std::vector<GenericFunction::Param> params;
-    std::vector<const ast::Expression*> default_args;
-
-    for (const auto& parameter : func.proto.params) {
-        auto* type = parameter.type->codegen(*this);
-
-        if (!type) {
-            m_current_scope->types = scope_types;
-            return;
-        }
-
-        params.emplace_back(parameter.name.value, type, parameter.is_mutable);
-
-        if (parameter.value) {
-            default_args.push_back(parameter.value.get());
-        }
-    }
-
-    m_current_scope->types = scope_types;
 
     if (!for_block.type_params.empty() || !func.type_params.empty()) {
-        associated_fns[func.name.value] = GenericFunction{
-            .offset = func.name.offset,
-            .name = func.name.value,
-            .return_type = return_type,
-            .params = std::move(params),
-            .default_args = std::move(default_args),
-            .block = func.block.get(),
-            .type_params = std::move(type_args),
-            .parent_type_params = parent_params,
-            .self_type = self_type,
-            .has_params = func.proto.has_params,
-            .prefix = prefix_join(m_current_scope_prefix, for_block.type.value),
-            .scope = m_current_scope,
-            .source_file = m_filename};
+        generic->parent_type_params = parent_params;
+        generic->self_type = self_type;
+        generic->prefix =
+            prefix_join(m_current_scope_prefix, for_block.type.value);
+
+        associated_fns[func.name.value] = std::move(*generic);
 
         return;
     }
@@ -944,62 +956,14 @@ void Codegen::generate_fn_proto(const ast::FnDecl& decl) {
     }
 
     if (!decl.type_params.empty()) {
-        GenericFunction result;
-        auto current_scope_types = m_current_scope->types;
+        auto result = generate_generic_fn_proto(decl);
 
-        for (const auto& param : decl.type_params) {
-            m_named_types.push_back(
-                std::make_unique<types::TypeParam>(param.value));
-
-            result.type_params.emplace_back(
-                static_cast<types::TypeParam*>(m_named_types.back().get()));
-
-            m_current_scope->types[param.value] = {
-                .element = result.type_params.back(), .is_public = true};
+        if (!result) {
+            return;
         }
-
-        Type* return_type = m_void_type.get();
-
-        if (decl.proto.return_type) {
-            return_type = decl.proto.return_type->codegen(*this);
-
-            if (!return_type) {
-                return;
-            }
-        }
-
-        result.params.reserve(decl.proto.params.size());
-
-        for (const auto& parameter : decl.proto.params) {
-            auto* type = parameter.type->codegen(*this);
-
-            if (!type) {
-                return;
-            }
-
-            result.params.emplace_back(
-                parameter.name.value, type, parameter.is_mutable);
-
-            if (!parameter.value) {
-                continue;
-            }
-
-            result.default_args.push_back(parameter.value.get());
-        }
-
-        m_current_scope->types = current_scope_types;
-
-        result.offset = decl.name.offset;
-        result.name = decl.name.value;
-        result.return_type = return_type;
-        result.block = decl.block.get();
-        result.has_params = decl.proto.has_params;
-        result.prefix = m_current_scope_prefix;
-        result.scope = m_current_scope;
-        result.source_file = m_filename;
 
         m_generic_fn_pool.push_back(
-            std::make_unique<GenericFunction>(std::move(result)));
+            std::make_unique<GenericFunction>(std::move(*result)));
 
         m_current_scope->generic_fns[decl.name.value] = {
             .element = m_generic_fn_pool.back().get(),
