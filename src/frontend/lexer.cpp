@@ -66,6 +66,34 @@ void Lexer::next_token() {
         m_token.type = twice;
     };
 
+    auto increment = [&](Token::Type single, Token::Type with_equal,
+                         std::string_view error, std::string_view hint) {
+        m_token.offset = m_offset;
+        m_token.value = {};
+
+        char oper = get();
+
+        if (eof()) {
+            m_token.type = single;
+            return;
+        }
+
+        if (peek() == '=') {
+            get();
+            m_token.type = with_equal;
+            return;
+        }
+
+        m_token.type = single;
+
+        if (peek() != oper) {
+            return;
+        }
+
+        error_hint(m_token.offset, hint, "{}", error);
+        get();
+    };
+
     switch (peek()) {
     case '"':
         string();
@@ -142,68 +170,18 @@ void Lexer::next_token() {
     case '#':
         oper(Hash);
         break;
-    case '+': {
-        m_token.offset = m_offset;
-        m_token.value = {};
-
-        get();
-
-        if (eof()) {
-            m_token.type = Plus;
-            return;
-        }
-
-        if (peek() == '=') {
-            get();
-
-            m_token.type = PlusEqual;
-            return;
-        }
-
-        m_token.type = Plus;
-
-        if (peek() == '+') {
-            error_hint(
-                m_token.offset, "use `x += 1` instead",
-                "increment operators are not allowed");
-
-            get();
-            return;
-        }
+    case '+':
+        increment(
+            Plus, PlusEqual, "increment operators are not allowed",
+            "use `x += 1` instead");
 
         break;
-    }
-    case '-': {
-        m_token.offset = m_offset;
-        m_token.value = {};
-
-        get();
-
-        if (eof()) {
-            m_token.type = Minus;
-            return;
-        }
-
-        if (peek() == '=') {
-            get();
-
-            m_token.type = MinusEqual;
-            return;
-        }
-
-        m_token.type = Minus;
-
-        if (peek() == '-') {
-            error_hint(
-                m_token.offset, "use `x -= 1` instead",
-                "decrement operators are not allowed");
-
-            get();
-            return;
-        }
+    case '-':
+        increment(
+            Minus, MinusEqual, "decrement operators are not allowed",
+            "use `x -= 1` instead");
 
         break;
-    }
     case '*':
         oper(Star, Eof, StarEqual);
         break;
