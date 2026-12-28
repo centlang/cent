@@ -491,6 +491,9 @@ Value Codegen::generate(const ast::StructLiteral& expr) {
     std::vector<Value> values;
     values.reserve(expr.fields.size());
 
+    std::vector<std::size_t> indices;
+    indices.reserve(expr.fields.size());
+
     for (const auto& field : expr.fields) {
         auto value = field.value->codegen(*this);
 
@@ -520,22 +523,14 @@ Value Codegen::generate(const ast::StructLiteral& expr) {
         }
 
         values.push_back(val);
+        indices.push_back(*index);
     }
 
     if (is_const) {
         std::vector<llvm::Constant*> llvm_values(struct_type->fields.size());
 
-        for (std::size_t i = 0; i < expr.fields.size(); ++i) {
-            auto index = get_index(
-                m_members[static_cast<llvm::StructType*>(
-                    struct_type->llvm_type)],
-                expr.fields[i]);
-
-            if (!index) {
-                return Value::poisoned();
-            }
-
-            llvm_values[*index] = get_constant(values[i]);
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            llvm_values[indices[i]] = get_constant(values[i]);
         }
 
         if (struct_type->has_tail) {
@@ -560,18 +555,10 @@ Value Codegen::generate(const ast::StructLiteral& expr) {
         return Value::poisoned();
     }
 
-    for (std::size_t i = 0; i < expr.fields.size(); ++i) {
-        auto index = get_index(
-            m_members[static_cast<llvm::StructType*>(struct_type->llvm_type)],
-            expr.fields[i]);
-
-        if (!index) {
-            return Value::poisoned();
-        }
-
+    for (std::size_t i = 0; i < values.size(); ++i) {
         auto* member = m_builder.CreateStructGEP(
             struct_type->llvm_type, variable,
-            static_cast<std::uint32_t>(*index));
+            static_cast<std::uint32_t>(indices[i]));
 
         create_store(values[i], member);
     }
