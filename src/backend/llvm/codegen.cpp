@@ -730,13 +730,13 @@ Type* Codegen::inst_type_param(
         return nullptr;
     }
 
-    if (auto* t_struct = dyn_cast<types::GenericStructInst>(base_type)) {
+    auto inst_generic = [&]<typename Inst>(Inst* inst, auto inst_fn) -> Type* {
         std::vector<Type*> new_args;
-        new_args.reserve(t_struct->args.size());
+        new_args.reserve(inst->args.size());
 
         bool all_resolved = true;
 
-        for (auto* arg : t_struct->args) {
+        for (auto* arg : inst->args) {
             auto* resolved = inst_type_param(params, args, arg);
 
             if (!resolved) {
@@ -751,44 +751,23 @@ Type* Codegen::inst_type_param(
         }
 
         if (all_resolved) {
-            return inst_generic_struct(t_struct->type, new_args);
+            return inst_fn(inst->type, new_args);
         }
 
-        m_named_types.push_back(
-            std::make_unique<types::GenericStructInst>(
-                t_struct->type, new_args));
-
+        m_named_types.push_back(std::make_unique<Inst>(inst->type, new_args));
         return m_named_types.back().get();
+    };
+
+    if (auto* t_struct = dyn_cast<types::GenericStructInst>(base_type)) {
+        return inst_generic(t_struct, [&](auto* type, const auto& args) {
+            return inst_generic_struct(type, args);
+        });
     }
 
     if (auto* t_union = dyn_cast<types::GenericUnionInst>(base_type)) {
-        std::vector<Type*> new_args;
-        new_args.reserve(t_union->args.size());
-
-        bool all_resolved = true;
-
-        for (auto* arg : t_union->args) {
-            auto* resolved = inst_type_param(params, args, arg);
-
-            if (!resolved) {
-                return nullptr;
-            }
-
-            if (!resolved->llvm_type) {
-                all_resolved = false;
-            }
-
-            new_args.push_back(resolved);
-        }
-
-        if (all_resolved) {
-            return inst_generic_union(t_union->type, new_args);
-        }
-
-        m_named_types.push_back(
-            std::make_unique<types::GenericUnionInst>(t_union->type, new_args));
-
-        return m_named_types.back().get();
+        return inst_generic(t_union, [&](auto* type, const auto& args) {
+            return inst_generic_union(type, args);
+        });
     }
 
     if (auto* ptr = dyn_cast<types::Pointer>(base_type)) {
