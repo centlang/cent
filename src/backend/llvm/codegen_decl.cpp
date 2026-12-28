@@ -802,7 +802,6 @@ void Codegen::generate_for_block_protos(const ast::ForBlock& decl) {
             log::quoted(decl.type.value));
     };
 
-    auto scope_types = m_current_scope->types;
     std::vector<types::TypeParam*> type_params;
 
     for (const auto& param : decl.type_params) {
@@ -816,53 +815,41 @@ void Codegen::generate_for_block_protos(const ast::ForBlock& decl) {
             .element = type_params.back(), .is_public = true};
     }
 
-    if (auto* gen = get_generic_struct(
-            decl.type.offset, decl.type.value, *m_current_scope)) {
+    auto generate_associated = [&](Type* self, auto& associated_fns) {
+        auto scope_types = m_current_scope->types;
+        m_current_scope->types["Self"] = {.element = self, .is_public = true};
+
+        for (const auto& func : decl.fns) {
+            generate_for_fn_proto(
+                *func, associated_fns, self, type_params, decl);
+        }
+
+        m_current_scope->types = scope_types;
+    };
+
+    auto generate_generic = [&]<typename Inst>(auto* gen) {
         if (decl.type_params.size() != gen->type_params.size()) {
             num_of_args();
             return;
         }
 
         m_named_types.push_back(
-            std::make_unique<types::GenericStructInst>(
+            std::make_unique<Inst>(
                 gen,
                 std::vector<Type*>(type_params.begin(), type_params.end())));
 
-        m_current_scope->types["Self"] = {
-            .element = m_named_types.back().get(), .is_public = true};
+        generate_associated(m_named_types.back().get(), gen->associated_fns);
+    };
 
-        for (const auto& func : decl.fns) {
-            generate_for_fn_proto(
-                *func, gen->associated_fns, m_named_types.back().get(),
-                type_params, decl);
-        }
-
-        m_current_scope->types = scope_types;
+    if (auto* gen = get_generic_struct(
+            decl.type.offset, decl.type.value, *m_current_scope)) {
+        generate_generic.template operator()<types::GenericStructInst>(gen);
         return;
     }
 
     if (auto* gen = get_generic_union(
             decl.type.offset, decl.type.value, *m_current_scope)) {
-        if (decl.type_params.size() != gen->type_params.size()) {
-            num_of_args();
-            return;
-        }
-
-        m_named_types.push_back(
-            std::make_unique<types::GenericUnionInst>(
-                gen,
-                std::vector<Type*>(type_params.begin(), type_params.end())));
-
-        m_current_scope->types["Self"] = {
-            .element = m_named_types.back().get(), .is_public = true};
-
-        for (const auto& func : decl.fns) {
-            generate_for_fn_proto(
-                *func, gen->associated_fns, m_named_types.back().get(),
-                type_params, decl);
-        }
-
-        m_current_scope->types = scope_types;
+        generate_generic.template operator()<types::GenericUnionInst>(gen);
         return;
     }
 
@@ -880,15 +867,7 @@ void Codegen::generate_for_block_protos(const ast::ForBlock& decl) {
         return;
     }
 
-    m_current_scope->types["Self"] = {.element = type, .is_public = true};
-
-    for (const auto& func : decl.fns) {
-        generate_for_fn_proto(
-            *func, type->generic_methods, type,
-            std::vector<types::TypeParam*>{}, decl);
-    }
-
-    m_current_scope->types = scope_types;
+    generate_associated(type, type->generic_methods);
 }
 
 Value Codegen::generate(const ast::ForBlock& decl) {
