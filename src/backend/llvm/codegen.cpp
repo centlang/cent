@@ -573,26 +573,23 @@ bool Codegen::deduce_type_arg(
         return false;
     }
 
-    if (auto* param_struct = dyn_cast<types::GenericStructInst>(param)) {
-        auto* arg_struct = dyn_cast<types::Struct>(arg);
-
-        if (!arg_struct || param_struct->type != arg_struct->origin) {
+    auto deduce_fields = [&](const auto* param_type, auto* arg_type) -> bool {
+        if (!arg_type || param_type->type != arg_type->origin) {
             return false;
         }
 
-        for (std::size_t i = 0; i < param_struct->type->fields.size(); ++i) {
-            auto& param_field = param_struct->type->fields[i];
+        auto* llvm_struct_type =
+            static_cast<llvm::StructType*>(arg_type->llvm_type);
 
-            auto* resolved_field_type = inst_type_param(
-                param_struct->type->type_params, param_struct->args,
-                param_field.type);
+        for (const auto& field : param_type->type->fields) {
+            auto* resolved = inst_type_param(
+                param_type->type->type_params, param_type->args, field.type);
 
-            for (auto& [name, index] : m_members[static_cast<llvm::StructType*>(
-                     arg_struct->llvm_type)]) {
-                if (name == param_field.name) {
+            for (auto& [name, index] : m_members[llvm_struct_type]) {
+                if (name == field.name) {
                     if (!deduce_type_arg(
-                            resolved_field_type, arg_struct->fields[index],
-                            type_params, deduced_args)) {
+                            resolved, arg_type->fields[index], type_params,
+                            deduced_args)) {
                         return false;
                     }
 
@@ -602,39 +599,14 @@ bool Codegen::deduce_type_arg(
         }
 
         return true;
+    };
+
+    if (auto* param_struct = dyn_cast<types::GenericStructInst>(param)) {
+        return deduce_fields(param_struct, dyn_cast<types::Struct>(arg));
     }
 
     if (auto* param_union = dyn_cast<types::GenericUnionInst>(param)) {
-        auto* arg_union = dyn_cast<types::Union>(arg);
-
-        if (!arg_union || param_union->type != arg_union->origin) {
-            return false;
-        }
-
-        for (std::size_t i = 0; i < param_union->type->fields.size(); ++i) {
-            auto& param_field = param_union->type->fields[i];
-
-            auto* resolved_field_type = inst_type_param(
-                param_union->type->type_params, param_union->args,
-                param_field.type);
-
-            auto* llvm_struct_type = arg_union->llvm_type;
-
-            for (auto& [name, index] :
-                 m_members[static_cast<llvm::StructType*>(llvm_struct_type)]) {
-                if (name == param_field.name) {
-                    if (!deduce_type_arg(
-                            resolved_field_type, arg_union->fields[index],
-                            type_params, deduced_args)) {
-                        return false;
-                    }
-
-                    break;
-                }
-            }
-        }
-
-        return true;
+        return deduce_fields(param_union, dyn_cast<types::Union>(arg));
     }
 
     if (auto* param_ptr = dyn_cast<types::Pointer>(param)) {
