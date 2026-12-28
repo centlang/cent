@@ -227,6 +227,8 @@ private:
         types::Struct* struct_type, std::vector<StructField> fields,
         bool compact, bool packed);
 
+    void layout_union(types::Union* union_type);
+
     [[nodiscard]] Type* inst_type_param(
         const std::vector<types::TypeParam*>& params,
         const std::vector<Type*>& args, Type* type);

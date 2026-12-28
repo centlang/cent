@@ -925,36 +925,11 @@ types::Union* Codegen::inst_generic_union(
         m_members[llvm_struct_type][field.name] = i;
     }
 
-    std::size_t max = 0;
-    llvm::Type* max_type = nullptr;
-
-    auto layout = m_module->getDataLayout();
-
-    for (const auto& field : fields) {
-        auto size = layout.getTypeAllocSize(field->llvm_type);
-
-        if (size > max) {
-            max = size;
-            max_type = field->llvm_type;
-        }
-    }
-
-    if (!type->tag_type) {
-        llvm_struct_type->setBody(max_type);
-
-        result = std::make_unique<types::Union>(
-            llvm_struct_type, name, std::move(fields), nullptr, type->implicit,
-            type, types);
-
-        return result.get();
-    }
-
-    llvm_struct_type->setBody({max_type, type->tag_type->llvm_type});
-
     result = std::make_unique<types::Union>(
         llvm_struct_type, name, std::move(fields), type->tag_type,
         type->implicit, type, types);
 
+    layout_union(result.get());
     return result.get();
 }
 

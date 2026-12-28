@@ -216,6 +216,50 @@ Value Codegen::generate(const ast::Struct& decl) {
     return Value::poisoned();
 }
 
+void Codegen::layout_union(types::Union* union_type) {
+    const auto& layout = m_module->getDataLayout();
+
+    auto alignment = [&](llvm::Type* type) {
+        return static_cast<std::size_t>(layout.getABITypeAlign(type).value());
+    };
+
+    std::size_t max_size = 0;
+    std::size_t max_align = 0;
+
+    llvm::Type* max_type = nullptr;
+    llvm::Type* max_align_type = nullptr;
+
+    for (const auto& field : union_type->fields) {
+        auto* llvm_type = field->llvm_type;
+        auto size = layout.getTypeAllocSize(llvm_type);
+
+        if (size > max_size) {
+            max_size = size;
+            max_type = llvm_type;
+        }
+
+        auto align = alignment(llvm_type);
+
+        if (align > max_align) {
+            max_align = align;
+            max_align_type = llvm_type;
+        }
+    }
+
+    std::vector<llvm::Type*> body;
+    body.push_back(max_type);
+
+    if (union_type->tag_type) {
+        body.push_back(union_type->tag_type->llvm_type);
+    }
+
+    if (alignment(max_type) < max_align) {
+        body.push_back(llvm::ArrayType::get(max_align_type, 0));
+    }
+
+    static_cast<llvm::StructType*>(union_type->llvm_type)->setBody(body);
+}
+
 Value Codegen::generate(const ast::Union& decl) {
     auto [untagged, implicit] =
         parse_attrs_validate(decl.attributes, "untagged", "implicit");
@@ -290,47 +334,18 @@ Value Codegen::generate(const ast::Union& decl) {
         m_members[struct_type][field.name.value] = i;
     }
 
-    std::size_t max = 0;
-    llvm::Type* max_type = nullptr;
-
-    auto layout = m_module->getDataLayout();
-
-    for (const auto& field : fields) {
-        auto size = layout.getTypeAllocSize(field->llvm_type);
-
-        if (size > max) {
-            max = size;
-            max_type = field->llvm_type;
-        }
-    }
-
-    if (untagged) {
-        struct_type->setBody(max_type);
-
-        m_named_types.push_back(
-            std::make_unique<types::Union>(
-                struct_type,
-                prefix_join(m_current_scope_prefix, decl.name.value),
-                std::move(fields), nullptr, implicit.has_value()));
-
-        m_current_scope->types[decl.name.value] = {
-            .element = m_named_types.back().get(),
-            .is_public = decl.is_public,
-            .unit = m_current_unit};
-
-        return Value::poisoned();
-    }
-
-    auto* tag_type = create_tag();
-    struct_type->setBody({max_type, tag_type->llvm_type});
+    auto* tag_type = untagged ? nullptr : create_tag();
 
     m_named_types.push_back(
         std::make_unique<types::Union>(
             struct_type, prefix_join(m_current_scope_prefix, decl.name.value),
             std::move(fields), tag_type, implicit.has_value()));
 
+    auto* union_type = static_cast<types::Union*>(m_named_types.back().get());
+    layout_union(union_type);
+
     m_current_scope->types[decl.name.value] = {
-        .element = m_named_types.back().get(),
+        .element = union_type,
         .is_public = decl.is_public,
         .unit = m_current_unit};
 
