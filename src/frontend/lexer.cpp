@@ -279,21 +279,9 @@ void Lexer::escape_seq(bool is_rune) {
         return value;
     };
 
-    if (peek() == 'u') {
-        get();
-        auto value = get_hex(4);
-
-        if (!value) {
-            return;
-        }
-
-        append_utf8(m_token.value, *value);
-        return;
-    }
-
-    if (peek() == 'U') {
-        get();
-        auto value = get_hex(8);
+    if (peek() == 'u' || peek() == 'U') {
+        std::uint8_t count = get() == 'u' ? 4 : 8;
+        auto value = get_hex(count);
 
         if (!value) {
             return;
